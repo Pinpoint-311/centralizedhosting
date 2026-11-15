@@ -171,7 +171,7 @@ have to work around.
 - Per-category location rule: required, optional or not collected, enforced on every intake path.
 - Custom questions per category, published as Open311 service attributes.
 - Road-based routing: a report on a road another agency maintains shows that agency's contacts instead of a form, checked on the server too.
-- Private tracking links with the report, photos, replies and history; email and text updates.
+- Private tracking links with the report, photos, replies and history; status updates by email or text, staff replies by email.
 - Public map and list with personal details removed. Unlisted reports (optional module), hidden categories and archived reports stay off them but open from their link.
 - A one-time non-emergency notice and a persistent "call 911" banner, each acknowledgment recorded.
 - Editable privacy policy, terms and accessibility statement.
@@ -196,10 +196,10 @@ have to work around.
 <summary><strong>Staff dashboard</strong></summary>
 
 - Assigned to Me, My Departments (and each of the staff member's departments), and All Departments for admins; list, map and detail views; search, filters and sort.
-- Staff see their departments' reports and their own assignments. Every report keeps a department.
+- Staff see their departments' reports, their own assignments, reports not yet routed, and reports they were tagged on. Every report keeps a department.
 - Status (open, in progress, closed as resolved, no action needed or referred), assignment, and a completion photo.
 - Public replies (emailed to the resident) and internal notes (emailed to the department and assignee), with **@-tags** for people and departments.
-- Priority from 1 to 10: AI suggests, staff accept or change, every change audited.
+- Priority from 1 to 10: with AI on, its suggestion applies until staff set one; every change audited.
 - Triage panel built from the town's own data: nearby similar reports, critical sites nearby, weather, asset history, parcel or zone.
 - Manual intake for phone, email and walk-in reports, through the same routing and notifications. Blank optional fields stay blank.
 - Printable work orders: map, QR code, location context, the conversation by kind (internal note, public reply, from the resident), history at the location, and the analyzing model.
@@ -257,7 +257,8 @@ have to work around.
 
 More detail on each feature is in [docs/FEATURES.md](docs/FEATURES.md). Deployment values live in
 `.env`; everything else is set in the Admin Console, and every optional service can
-stay off ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)).
+stay off ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)). Critical-site proximity
+reads public OpenStreetMap data; `OVERPASS_URLS` points it elsewhere.
 
 ## Try it
 
@@ -442,8 +443,9 @@ for HTTPS, a DNS name pointing at it with ports 80 and 443 open.
 Caddy is the only public listener, and every other port is bound to `127.0.0.1`.
 Staff sign in through your identity provider, and signing out revokes every
 session the account holds. Resident PII is envelope-encrypted under a cloud KMS
-or a local key. Audit logs are hash-chained, anchored nightly and verifiable
-from the console. Images are signed in CI and pinned by digest. Details and a
+or a local key. Audit logs are hash-chained and verifiable from the console;
+a nightly anchor is written to the database and the application log, so
+they are tamper-evident, not immutable. Images are signed in CI and pinned by digest. Details and a
 diagram: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
 > [!WARNING]
