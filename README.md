@@ -17,35 +17,36 @@
 
 <p align="center">
   <a href="https://demo.pinpoint311.org">Live demo</a> &middot;
+  <a href="#made-for-everyone-who-touches-a-report">Who it's for</a> &middot;
+  <a href="#features">Features</a> &middot;
   <a href="#try-it">Try it</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
-  <a href="docs/API.md">API</a> &middot;
   <a href="#documentation">Docs</a>
 </p>
 
 Residents report non-emergency problems (a pothole, a broken streetlight, a
-missed pickup) without creating an account. Staff triage, route and close them
-from one dashboard, and administrators configure everything in the browser. The
-town runs it on its own server and owns the database. MIT-licensed, no per-seat
-fees, and it keeps working when any optional cloud service is off.
+missed pickup) without creating an account. Staff route, work and close them
+from one dashboard, and administrators configure everything in the browser.
+The town runs it on its own server and owns the database. MIT-licensed, no
+per-seat fees, and it keeps working when any optional cloud service is off.
 
 ## At a glance
 
 <table>
   <tr>
-    <td width="33%" valign="top"><strong>No-account reporting</strong><br>Pick a category, drop a pin, add up to three photos, and track the report through a private link.</td>
-    <td width="33%" valign="top"><strong>One staff queue</strong><br>List, map, and detail views, scoped to each staff member's departments.</td>
+    <td width="33%" valign="top"><strong>No-account reporting</strong><br>Pick a category, drop a pin, add photos, and follow the report through a private link.</td>
+    <td width="33%" valign="top"><strong>One staff queue</strong><br>Assigned to Me, My Departments, and for admins All Departments, on a list and a map.</td>
     <td width="33%" valign="top"><strong>Configured in the browser</strong><br>Branding, users, departments, categories, routing, and every provider credential.</td>
   </tr>
   <tr>
     <td valign="top"><strong>Privacy by default</strong><br>Resident contact details are encrypted at rest; faces and plates are blurred before a photo is stored.</td>
-    <td valign="top"><strong>Optional AI, never in charge</strong><br>Suggests a priority and summary. It never routes, assigns, or closes a report.</td>
+    <td valign="top"><strong>Optional AI, never in charge</strong><br>Suggests a priority and summary and records which model wrote it. It never routes, assigns or closes a report.</td>
     <td valign="top"><strong>More than 100 languages</strong><br>Interface, categories, and resident text, under a daily and monthly translation budget.</td>
   </tr>
   <tr>
     <td valign="top"><strong>Connects to town systems</strong><br>Accela, Esri ArcGIS, Tyler, any Open311 endpoint, or a generic REST API.</td>
     <td valign="top"><strong>Records and audit</strong><br>Retention set by the clerk, legal holds, and hash-chained audit logs with an integrity check.</td>
-    <td valign="top"><strong>Signed, approved upgrades</strong><br>Signed images pinned by digest, upgraded from the console with a second admin's approval.</td>
+    <td valign="top"><strong>One front door for a region</strong><br>A county site that files each report in the right town's own Pinpoint.</td>
   </tr>
 </table>
 
@@ -80,6 +81,184 @@ addresses in the tracker are blurred.
 
 </details>
 
+## Made for everyone who touches a report
+
+Each person sees the part of Pinpoint that fits their job, and nothing they
+have to work around.
+
+### Residents
+
+*Say what's wrong and where, then get on with your day.*
+
+- Report without an account: choose a category, drop a pin or type an address, describe it, and add up to three photos (drag them in on a computer).
+- Get a private tracking link, plus email or text updates if you leave contact details. Opening the link shows the report, its photos, staff replies and its history.
+- If the problem belongs to another agency, such as a state road or a utility, you're shown who to contact instead of filing into the wrong place.
+- Use it in more than 100 languages, on a phone or with a screen reader.
+- Browse what neighbours have reported on the public map and list, with personal details removed.
+
+### Town staff
+
+*Your work first, your departments next, nothing that isn't yours.*
+
+- Open the queue on **Assigned to Me**, then **My Departments**, with each of your departments listed when you belong to more than one. On a phone the list folds to one row.
+- Work a report: status, assignment, a public reply to the resident, or an internal note for staff.
+- **@-tag** a colleague or another department in an internal note. They're emailed, and they can open the report even if it belongs to another department; you're told so before you send.
+- Log a phone, email or walk-in report with **Log a request**. Notes typed there become the report's first internal comment.
+- Print a work order with the map, a QR code, the conversation, and **History at this location**: earlier reports at the spot, with dates and distances.
+- See the triage panel: nearby similar reports, nearby schools and hospitals, weather, parcel or zone, and, when AI is on, a suggested priority and the model that wrote it.
+
+### Department heads and administrators
+
+*Set it up once, in the browser, and change it when the town changes.*
+
+- Branding, legal pages, users, roles and departments in the Admin Console.
+- Categories with routing (handled by a department, sent to an outside agency, or routed by who maintains the road at the pin), custom questions, icons, location rules and public visibility. A category the town handles always has a department, so no report lands in nobody's list.
+- **All Departments** view across the whole town.
+- Notification rules that send each email to the people it's for: a public reply to the resident only, an internal note to the department and the assignee.
+- A health page and email alerts when a provider or connection stops working.
+
+### Clerks and records officers
+
+*Records you can stand behind.*
+
+- Retention in days, set by the clerk, with anonymize-or-delete at expiry. If none is set, nothing is purged.
+- Legal holds on individual reports, and recoverable deletions with a recorded reason.
+- Two hash-chained audit logs with an integrity check in the console.
+- Work orders and exports state recorded facts: dates, what was reported, status, distance. AI text stays on the staff screen, labelled as AI.
+- Research exports that leave out free text and contact details.
+
+### Town IT and security
+
+*A small stack you control, upgraded only when you say so.*
+
+- A Docker Compose stack with one public listener (Caddy) and every other port on loopback.
+- Staff sign-in through your identity provider: Microsoft Entra ID, Okta, Auth0 or generic OIDC. Microsoft sign-in offers the account picker, and signing out ends every session the account holds.
+- Resident PII envelope-encrypted under Google Cloud KMS, Azure Key Vault, AWS KMS or a local key; credentials in the secret store you choose.
+- Signed images pinned by digest, upgraded by a host updater with a second admin's approval, backed up and health-checked first.
+- Daily encrypted backups to S3-compatible storage.
+
+### Researchers and analysts
+
+*Patterns, without people.*
+
+- An optional Research Lab: request volume, response times and geographic patterns.
+- CSV and GeoJSON exports with a data dictionary. Free text and contact details are left out, coordinates are snapped to a grid, and every access is recorded.
+- Research packs the town switches on one by one. A pack that is off is never computed, not just hidden.
+
+### Counties and regions
+
+*One place for residents to start, while each town keeps its own system.*
+
+- A regional front door ([hub/](hub/README.md)) runs the normal Pinpoint portal for a whole county. The resident drops a pin, sees which town it falls in, and files with that town's own categories and staff.
+- Reports go into each town's own Pinpoint over its Open311 API; the front door stores no report contents.
+- Towns choose whether their public reports appear in the shared tracker (partner sharing, off by default).
+- Centralized hosting (optional): a state, county or agency can run one instance per town with [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting), each with its own database, key and secrets.
+
+### Developers and integrators
+
+*Standard interfaces, readable code.*
+
+- Open311 GeoReport v2 (JSON and XML), with keys the town issues for submissions and separate read access for partners ([API](docs/API.md)).
+- Connectors for Accela, Esri ArcGIS, Tyler, Open311 and generic REST, with retries and a backlog ([Integrations](docs/INTEGRATIONS.md)).
+- FastAPI and React, with pytest, Vitest and axe-core suites ([Development](docs/DEVELOPMENT.md)).
+
+## Features
+
+<details open>
+<summary><strong>Reporting</strong></summary>
+
+- No-account reports: category, pin or address, description, up to three photos (picked or dragged in).
+- Per-category location rule: required, optional or not collected, enforced on every intake path.
+- Custom questions per category, published as Open311 service attributes.
+- Road-based routing: a report on a road another agency maintains shows that agency's contacts instead of a form, checked on the server too.
+- Private tracking links with the report, photos, replies and history; email and text updates.
+- Public map and list with personal details removed. Unlisted reports (optional module), hidden categories and archived reports stay off them but open from their link.
+- A one-time non-emergency notice and a persistent "call 911" banner, each acknowledgment recorded.
+- Editable privacy policy, terms and accessibility statement.
+
+</details>
+
+<details>
+<summary><strong>Photos and content safety</strong></summary>
+
+- Explicit text and images are refused; milder language is flagged for staff.
+- Faces and licence plates are blurred and EXIF and GPS data stripped before a photo is stored. No unblurred original is kept.
+- Cloud face detection (Google Cloud Vision, AWS Rekognition or Azure AI) with an on-server YuNet fallback; plates from an on-server YOLOv9 model.
+- A photo that can't be checked or blurred is withheld for staff review, never published.
+- **AI marker for staff:** when an uploaded image carries an AI label from the tool that made or edited it (Content Credentials or IPTC metadata), staff see "Possibly AI-generated" or "Possibly AI-altered" with the tool's name under that photo. It never blocks a report and residents don't see it; a photo without a label proves nothing.
+
+> [!NOTE]
+> Face and plate detection is a mitigation, not a guarantee.
+
+</details>
+
+<details>
+<summary><strong>Staff dashboard</strong></summary>
+
+- Assigned to Me, My Departments (and each of the staff member's departments), and All Departments for admins; list, map and detail views; search, filters and sort.
+- Staff see their departments' reports and their own assignments. Every report keeps a department.
+- Status (open, in progress, closed as resolved, no action needed or referred), assignment, and a completion photo.
+- Public replies (emailed to the resident) and internal notes (emailed to the department and assignee), with **@-tags** for people and departments.
+- Priority from 1 to 10: AI suggests, staff accept or change, every change audited.
+- Triage panel built from the town's own data: nearby similar reports, critical sites nearby, weather, asset history, parcel or zone.
+- Manual intake for phone, email and walk-in reports, through the same routing and notifications. Blank optional fields stay blank.
+- Printable work orders: map, QR code, location context, the conversation by kind (internal note, public reply, from the resident), history at the location, and the analyzing model.
+- Held-photo review queue, resident history lookups (optional, audited), and an Analytics Advisor chat over aggregated data.
+- Staff emails lead with what happened: "You were tagged", "Status: In progress", "Assigned to you".
+
+</details>
+
+<details>
+<summary><strong>AI (optional)</strong></summary>
+
+- Runs on the town's provider: Google Vertex AI, Azure OpenAI or AWS Bedrock.
+- Suggests a priority, a plain-language summary and safety flags. Never routes, assigns or closes a report.
+- Records which provider and model analyzed each report, shown on the request, in its history and on the work order.
+- Research packs that are switched off are not computed.
+
+</details>
+
+<details>
+<summary><strong>Maps and location</strong></summary>
+
+- Google Maps, Esri ArcGIS or Azure Maps, with the municipal boundary.
+- Point layers (hydrants, streetlights, storm drains) that residents and staff can pick on the map.
+- Polygon layers up to 200,000 features (parcels, zones), stored in PostGIS. A report records the parcel or zone it falls in, as it was when it came in.
+- Admins choose which layer fields staff see; owner names and addresses in a file are used for matching only.
+
+</details>
+
+<details>
+<summary><strong>Admin Console</strong></summary>
+
+- Branding and setup: secret store, staff sign-in, AI, translation and its budget, email, text messaging (Twilio, Amazon SNS, Azure Communication Services or a generic gateway), PII encryption, photo redaction, maps, backups, crash reporting, Open311 keys and partner sharing, town-system connections.
+- Organization: users and roles, departments, categories and routing.
+- System and compliance: feature modules, map layers, public archival, health checks, retention, legal holds, deletions, backups, and the audit log.
+- Version Control: the running release, verified releases, and upgrade requests with their live progress.
+
+</details>
+
+<details>
+<summary><strong>Records and audit</strong></summary>
+
+- Retention set by the clerk; anonymize or delete at expiry; legal holds; recoverable deletions.
+- Hash-chained audit logs for every report change and for sign-ins, admin actions and writes, anchored nightly, with an integrity check.
+
+</details>
+
+<details>
+<summary><strong>Open311, integrations and the regional front door</strong></summary>
+
+- Open311 GeoReport v2 reads without a key; submissions with a town-issued, revocable key. A key can also be allowed to read the shared list, when the town turns partner sharing on.
+- Connectors push new reports, status changes and public comments to Accela, Esri ArcGIS, Tyler, Open311 or generic REST, and pull updates back every 15 minutes.
+- The regional front door files each report with the town it falls in and merges sharing towns' public reports into one tracker.
+
+</details>
+
+More detail on each feature is in [docs/FEATURES.md](docs/FEATURES.md). Deployment values live in
+`.env`; everything else is set in the Admin Console, and every optional service can
+stay off ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)).
+
 ## Try it
 
 On a Linux host with Docker Engine and the Compose plugin:
@@ -96,17 +275,6 @@ docker compose logs -f backend
 Then open `https://<your DOMAIN>` (or `https://localhost`) and choose
 **Staff Login > Enter Admin Console**. Read the [Quick start](#quick-start)
 before going live.
-
-## Who it's for
-
-| Role | What they get | Where to read |
-| --- | --- | --- |
-| Resident | Report without an account, follow a private status link, browse the public map | [Features](docs/FEATURES.md#resident-portal) |
-| Staff | One queue, triage panel, notes, assignment, printable work orders | [Features](docs/FEATURES.md#staff-dashboard) |
-| Administrator | Branding, users, departments, categories, routing, retention, and providers in the browser | [Features](docs/FEATURES.md#admin-console), [Configuration](docs/CONFIGURATION.md) |
-| Researcher | An optional Research Suite the town can switch on: request volume, response times and geographic patterns, with CSV and GeoJSON exports that leave out free text and direct identifiers | [Features](docs/FEATURES.md#research-lab) |
-| Town IT | A Docker Compose stack, one public listener, encrypted backups, signed upgrades only when you approve them | [Quick start](#quick-start), [Security model](#security-model), [Operations](docs/OPERATIONS.md) |
-| Developer | FastAPI and React code, an Open311 API, pytest and Vitest suites | [How it works](#how-it-works), [API](docs/API.md), [Development](docs/DEVELOPMENT.md) |
 
 ## How it works
 
@@ -254,13 +422,6 @@ flowchart TD
 
 </details>
 
-## Features and configuration
-
-The portal, dashboard, console, Open311 API and Research Lab are described in
-[docs/FEATURES.md](docs/FEATURES.md). Deployment values live in `.env`; the rest is
-set in the Admin Console, and every optional service can stay off
-([docs/CONFIGURATION.md](docs/CONFIGURATION.md)).
-
 ## Quick start
 
 You need a Linux host with Docker and the Compose plugin (2 vCPUs, 4 GB RAM) and,
@@ -315,7 +476,7 @@ track the newest images instead, use `docker compose pull` with
 - **Town systems**: Accela, Esri ArcGIS, Tyler, generic Open311 and generic REST ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
 - **API**: Open311 GeoReport v2 plus the staff API ([docs/API.md](docs/API.md)).
 - **Development**: `docker-compose.dev.yml` runs from source with reload; pytest, Vitest and axe suites ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
-- **Centralized hosting** (optional): a state, county or agency can run one instance per town with [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting). Each town keeps its own database, key and secrets; this repository only carries the hooks, behind `MANAGED_MODE` (off by default). See [docs/VISION.md](docs/VISION.md).
+- **Regional front door and centralized hosting**: see [Counties and regions](#counties-and-regions), [hub/README.md](hub/README.md) and [docs/VISION.md](docs/VISION.md). Hosting hooks sit behind `MANAGED_MODE`, off by default.
 - **Accessibility**: built toward WCAG 2.1 Level AA, with keyboard and screen-reader tests and an axe-core audit in CI. This is a design target, not an independent audit ([COMPLIANCE.md](COMPLIANCE.md#4-accessibility)).
 
 ## Reporting security vulnerabilities
