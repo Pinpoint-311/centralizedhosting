@@ -81,12 +81,17 @@ vi.mock('../components/LocationPicker', () => ({
         return (
             <div data-testid={`${where}-picker`}>
                 {(['hamilton', 'ewing', 'pennington', 'outside'] as const).map((k) => (
-                    <button key={k} type="button" onClick={() => props.onChange({
+                    <button key={k} type="button" onClick={() => {
+                        // The real picker re-checks the boundary when its value syncs,
+                        // i.e. after onChange: report out-of-bounds in that order.
+                        if (k === 'outside') setTimeout(() => props.onOutOfBounds?.(), 0);
+                        props.onChange({
                         hamilton: { address: '1 Main St, Hamilton', lat: 40.21, lng: -74.68 },
                         ewing: { address: '2 Elm St, Ewing', lat: 40.27, lng: -74.8 },
                         pennington: { address: '3 Oak St, Pennington', lat: 40.33, lng: -74.79 },
                         outside: { address: 'Far away', lat: 39.0, lng: -75.5 },
-                    }[k])}>{`${where} pin ${k}`}</button>
+                    }[k]);
+                    }}>{`${where} pin ${k}`}</button>
                 ))}
             </div>
         );
@@ -309,6 +314,13 @@ describe('location-first report', () => {
         expect(within(notice).getByText('Outside the service area')).toBeTruthy();
         expect(screen.getAllByTestId('spot-notice')).toHaveLength(1);
         expect(screen.queryByRole('heading', { level: 1, name: 'Pothole' })).toBeNull();
+
+        // A valid spot afterwards: the next form is not left blocked.
+        await pinAt(user, 'hamilton');
+        await user.click(await screen.findByRole('button', { name: /^Pothole/ }));
+        await screen.findByRole('heading', { level: 1, name: 'Pothole' });
+        expect(screen.queryByText(/Outside the boundary/)).toBeNull();
+        expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(false);
     });
 
     it('moving the home pin from one town to another names the town it left', async () => {

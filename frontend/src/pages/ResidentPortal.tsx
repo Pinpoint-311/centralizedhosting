@@ -697,6 +697,9 @@ export default function ResidentPortal() {
     function applySpotTo(service: ServiceDefinition) {
         if (!locationFirstRef.current || !spot) return;
         setMovedNotice(null);
+        // The spot was checked on the way in; an earlier form's out-of-area
+        // pin must not leave this one blocked.
+        setIsLocationOutOfBounds(false);
         setLocation({ ...spot });
         setFormData((prev) => ({ ...prev, address: spot.address, lat: spot.lat, long: spot.lng }));
         void checkRoadBasedBlocking(service, spot.lat, spot.lng);
@@ -743,6 +746,7 @@ export default function ResidentPortal() {
                     body: `${name} does not offer "${current.service_name}". Please choose a category for this location. Your details are kept.` });
         endVisit('back');
         setSelectedService(null);
+        setIsLocationOutOfBounds(false);
         setIsBlocked(false);
         setBlockMessage('');
         setBlockContacts([]);
