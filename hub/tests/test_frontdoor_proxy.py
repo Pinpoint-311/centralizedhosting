@@ -87,7 +87,7 @@ def test_upstream_down_or_odd_is_a_json_502(client, fake):
         return orig(request)
     client.hub.pinpoint.client._transport = httpx.MockTransport(down)
     r = client.get("/api/gis/config")
-    assert r.status_code == 502 and "didn't respond" in r.json()["detail"]
+    assert r.status_code == 502 and "is not responding" in r.json()["detail"]
     r = client.get("/api/gis/geocode", params={"address": "1 Main St"})
     assert r.status_code == 502 and "oops" not in r.text
 

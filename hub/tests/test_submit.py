@@ -141,7 +141,7 @@ def test_timeout_is_unavailable_and_not_retried(client, fake):
     assert r.status_code == 504
     b = r.json()
     assert b["outcome"] == "unavailable" and b["member"]["phone"] == "555-0101"
-    assert "Alder Township's system didn't respond" in b["message"]
+    assert "Alder Township is not responding" in b["message"]
     assert sum(1 for c in fake.calls if c[0] == "POST") == 1
     assert client.hub.index.conn.execute("SELECT COUNT(*) FROM request_index").fetchone()[0] == 0
 

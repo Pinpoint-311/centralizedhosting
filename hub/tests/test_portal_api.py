@@ -181,7 +181,9 @@ def test_town_rule_to_a_member_is_filed_there_silently(portal, fake):
 
     r = portal.post(SUBMIT, json=report(ALDER_CLEAR, "POTHOLE"), headers=BROWSER)
     assert r.status_code == 201, r.text
-    assert r.json()["handled_by"] == {"id": "lakemoor", "name": "Lakemoor County"}
+    hb = r.json()["handled_by"]
+    assert hb["id"] == "lakemoor" and hb["name"] == "Lakemoor County"
+    assert hb["track_url"].startswith("https://") and hb["track_url"].endswith("/#track/" + r.json()["service_request_id"])
     [(host, payload)] = filed(fake)
     assert host == "lakemoor" and payload["service_code"] == "POTHOLE"
     assert payload["api_key"] == "key-lakemoor" and payload["preferred_language"] == "es"
@@ -299,7 +301,7 @@ def test_photo_handles_follow_the_report(portal, fake):
     r = portal.post(SUBMIT, json=report(ALDER_CLEAR, "STREETLIGHT", media_urls=["screened:zzz"]))
     assert r.status_code == 409
     assert r.json()["detail"] == {"error": "stale_photo_handles", "handles": ["screened:zzz"],
-                                  "message": "Your photos took too long to attach. Submit again."}
+                                  "message": "Your photos expired before the report was sent. Please submit again."}
     r = portal.post(SUBMIT, json=report(ALDER_CLEAR, "STREETLIGHT", media_urls=[data_uri(b"GIF89a" * 9)]))
     assert r.status_code == 400
     r = portal.post(SUBMIT, json=report(ALDER_CLEAR, "STREETLIGHT", media_urls=["https://x.example/a.jpg"]))

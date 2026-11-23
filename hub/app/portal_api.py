@@ -179,7 +179,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         return True
 
     def busy() -> JSONResponse:
-        return detail(503, "We're handling a lot of reports right now. Try again in a minute.",
+        return detail(503, "The service is busy. Please try again in a few minutes.",
                       headers={"Retry-After": "30"})
 
     def place_public(mid: str) -> Dict[str, Any]:
@@ -265,7 +265,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     @app.post("/api/system/translate/batch")
     async def translate_batch(request: Request):
         if not request.headers.get("content-type", "").startswith("application/json"):
-            return detail(415, "Send JSON.")
+            return detail(415, "Invalid request.")
         resp = await pp.relay(portal_mid, "POST", "/api/system/translate/batch", content=await request.body(),
                               content_type="application/json", client_ip=client_ip(request))
         return _json_relay(resp)
@@ -276,9 +276,9 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         try:
             src = await pp.portal_json(portal_mid, "/api/gis/config")
         except UpstreamError:
-            return detail(502, f"{cfg.members[portal_mid].display_name}'s system didn't respond.")
+            return detail(502, f"{cfg.members[portal_mid].display_name} is not responding. Please try again in a few minutes.")
         if not isinstance(src, dict):
-            return detail(502, "Unexpected answer from the town's system.")
+            return detail(502, f"{cfg.members[portal_mid].display_name} returned an unexpected response. Please try again in a few minutes.")
         provider = src.get("map_provider")
         if provider and cfg.frontdoor.map_provider and provider != cfg.frontdoor.map_provider:
             log.warning("frontdoor.map_provider does not match the member's map provider; "
@@ -331,7 +331,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             out["notice"] = {
                 "jurisdiction": name,
                 "message": (nm.note if nm and nm.note else
-                            f"{name} isn't part of this service yet. For town services, contact {name} directly."),
+                            f"{name} is not part of this service. For town services, please contact {name} directly."),
                 "message_is_default": not (nm and nm.note),
                 "contacts": contacts,
             }
@@ -348,7 +348,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             return []
         lists, failed = await spot_lists(sp, _lang(request, cfg))
         if failed and failed == sp.town:
-            return detail(502, f"{cfg.members[failed].display_name}'s system didn't respond. Try again shortly.")
+            return detail(502, f"{cfg.members[failed].display_name} is not responding. Please try again in a few minutes.")
         tiles = merge(cfg, sp, lists)
         return [portal_service(i, mid, s) for i, (mid, s) in enumerate(tiles)]
 
@@ -455,9 +455,9 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             fields = [".".join(str(p) for p in e.get("loc", ())) or "request" for e in exc.errors()]
             return detail(422, [{"msg": f"Please check: {', '.join(sorted(set(fields))[:5])}."}])
         except ValueError:
-            return detail(400, "The request body is not valid JSON.")
+            return detail(400, "Invalid request.")
         if body.lat is None or body.long is None:
-            return detail(400, "Choose the spot on the map first.")
+            return detail(400, "Please choose a location on the map first.")
         lang = (body.preferred_language or "en").lower()
         if not _LANG.match(lang):
             lang = "en"
@@ -467,11 +467,11 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             return detail(400, f"That location is outside {cfg.county.name}.")
         if p is None or p.action == "none":
             return detail(409, {"error": "category_moved",
-                                "message": "That problem isn't offered at this spot. Choose it again."})
+                                "message": "That category is not offered at this location. Please choose a category again."})
         if p.action == "redirect":
             r = p.redirect
             return detail(409, {"error": "redirected", "jurisdiction": r.get("jurisdiction"),
-                                "message": r.get("message") or "This is handled by another agency.",
+                                "message": r.get("message") or "Another agency handles this request.",
                                 "contacts": r.get("contacts"), "road": r.get("road")})
         target = p.member
 
@@ -493,7 +493,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
                 return detail(400, "Photos must be attached from this page.")
         if stale:
             return detail(409, {"error": "stale_photo_handles", "handles": stale,
-                                "message": "Your photos took too long to attach. Submit again."})
+                                "message": "Your photos expired before the report was sent. Please submit again."})
         try:
             inline = validate_photos([m for m in media if not m.startswith(HANDLE_PREFIX)],
                                      max_bytes=PORTAL_PHOTO_BYTES)
@@ -514,8 +514,8 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
                         if isinstance(q, dict) and q.get("label") and q.get("id") is not None:
                             questions[str(q["label"])] = str(q["id"])
         except UpstreamError:
-            return detail(502, f"{cfg.members[target].display_name}'s system didn't respond. "
-                               "Your report wasn't sent.")
+            return detail(502, f"{cfg.members[target].display_name} is not responding. Your report was not sent. "
+                               "Please try again in a few minutes.")
         attributes: Dict[str, Union[str, List[str]]] = {}
         leftovers = []
         for label, value in body.custom_fields.items():
@@ -564,22 +564,23 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
                 "service_request_id": srid, "service_code": p.service_code, "status": "open",
                 "description": body.description, "requested_datetime": now, "updated_datetime": now,
                 "photos_pending_review": held,
-                "handled_by": {"id": target, "name": m.display_name},
+                "handled_by": {"id": target, "name": m.display_name,
+                               "track_url": hub.track_url(target, srid)},
             }, status_code=201)
         if outcome == "redirected":
             return detail(409, {"error": "redirected", "jurisdiction": res.get("jurisdiction"),
-                                "message": res.get("message") or "This is handled by another agency.",
+                                "message": res.get("message") or "Another agency handles this request.",
                                 "contacts": res.get("contacts") or [], "road": res.get("road")})
         if outcome == "rejected":
-            return detail(400, " ".join(res.get("messages") or []) or "The report wasn't accepted.")
+            return detail(400, " ".join(res.get("messages") or []) or "The report was not accepted.")
         if outcome == "busy":
-            return detail(503, f"{m.display_name}'s system is busy. Try again in a minute.",
+            return detail(503, f"{m.display_name} is busy. Your report was not sent. Please try again in a few minutes.",
                           headers={"Retry-After": "60"})
         if outcome == "config_error":
-            return detail(502, f"We couldn't send this to {m.display_name}. Your report wasn't sent.")
-        return detail(504, f"{m.display_name}'s system didn't respond. "
-                           + ("Your report may have been filed; check before sending it again."
-                              if res.get("maybe_filed") else "Your report wasn't sent."))
+            return detail(502, f"We could not send this to {m.display_name}. Your report was not sent.")
+        return detail(504, f"{m.display_name} is not responding. "
+                           + ("Your report may have been received. Please check the tracker before submitting again."
+                              if res.get("maybe_filed") else f"Your report was not sent. Please try again in a few minutes."))
 
     # ------------------------------------------------------------ photos
     @app.post("/api/open311/v2/photos/screen")
@@ -650,10 +651,10 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     async def relay_public(request: Request, srid: str, suffix: str, method: str = "GET",
                            content: Optional[bytes] = None):
         if not _SRID.match(srid):
-            return detail(404, "Request not found")
+            return detail(404, "Request not found.")
         mid = await owner_of(srid)
         if mid is None:
-            return detail(404, "Request not found")
+            return detail(404, "Request not found.")
         from urllib.parse import quote
         resp = await pp.relay(mid, method, f"/api/open311/v2/public/requests/{quote(srid, safe='')}{suffix}",
                               content=content, content_type="application/json" if content else None,
@@ -681,11 +682,11 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
 
 def _json_relay(resp) -> Response:
     if resp is None:
-        return detail(502, "The town's system didn't respond.")
+        return detail(502, "The town is not responding. Please try again in a few minutes.")
     if not resp.headers.get("content-type", "").startswith("application/json"):
         if resp.status_code == 204:
             return Response(status_code=204)
-        return detail(502, "Unexpected answer from the town's system.")
+        return detail(502, "The town returned an unexpected response. Please try again in a few minutes.")
     return Response(resp.content, status_code=resp.status_code, media_type="application/json",
                      headers={"Cache-Control": "no-store"})
 

@@ -370,7 +370,7 @@ class Hub:
 
     def unavailable(self, mid: str) -> JSONResponse:
         m = self.cfg.members[mid]
-        return _err(502, "unavailable", f"{m.display_name}'s system didn't respond.",
+        return _err(502, "unavailable", f"{m.display_name} is not responding. Please try again in a few minutes.",
                     member=member_public(self.cfg, mid))
 
     async def aclose(self):
@@ -399,7 +399,7 @@ def check_answers(service: Dict[str, Any], answers: Dict[str, Union[str, List[st
         dt = a["datatype"]
         if dt == "multivaluelist":
             if any(v not in keys for v in vals):
-                problems.append({"field": f"attribute:{code}", "message": f"{a['label']}: pick from the list."})
+                problems.append({"field": f"attribute:{code}", "message": f"{a['label']}: please choose from the list."})
                 continue
             out[code] = vals
             continue
@@ -408,7 +408,7 @@ def check_answers(service: Dict[str, Any], answers: Dict[str, Union[str, List[st
             continue
         v = vals[0]
         if dt == "singlevaluelist" and v not in keys:
-            problems.append({"field": f"attribute:{code}", "message": f"{a['label']}: pick from the list."})
+            problems.append({"field": f"attribute:{code}", "message": f"{a['label']}: please choose from the list."})
             continue
         if dt == "number":
             try:
@@ -572,7 +572,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
             results = await hub.geocoder.search(q.strip())
         except GeocodeError:
             return _err(502, "geocoder_unavailable",
-                        "Address search isn't working right now. Drop a pin on the map instead.")
+                        "Address search is unavailable right now. Please place a pin on the map instead.")
         return {"results": results}
 
     @app.get("/api/resolve")
@@ -670,14 +670,16 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                                 status_code=400)
         if outcome == "config_error":
             return JSONResponse({"outcome": "error", "member": who,
-                                 "message": f"We couldn't send this to {m.display_name}. Your report wasn't sent."},
+                                 "message": f"We could not send this to {m.display_name}. Your report was not sent."},
                                 status_code=502)
         if outcome == "busy":
             return JSONResponse({"outcome": "busy", "member": who}, status_code=503,
                                 headers={"Retry-After": "60"})
         return JSONResponse({"outcome": "unavailable", "member": who,
                              "maybe_filed": bool(res.get("maybe_filed")),
-                             "message": f"{m.display_name}'s system didn't respond. Your report wasn't sent."},
+                             "message": f"{m.display_name} is not responding. "
+                                        + ("Your report may have been received. Please check the tracker before submitting again."
+                                           if res.get("maybe_filed") else "Your report was not sent. Please try again in a few minutes.")},
                             status_code=504)
 
     # ---- find
@@ -792,7 +794,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
             client_ip=hub.client_ip.resolve(peer, request.headers.get("x-forwarded-for")),
             timeout=timeout)
         if resp is None:
-            return _err(502, "unavailable", f"{cfg.members[mid].display_name}'s system didn't respond.")
+            return _err(502, "unavailable", f"{cfg.members[mid].display_name} is not responding. Please try again in a few minutes.")
         if not resp.headers.get("content-type", "").startswith("application/json"):
             return _err(502, "bad_response", "Unexpected answer from the town's system.")
         return Response(resp.content, status_code=resp.status_code, media_type="application/json",

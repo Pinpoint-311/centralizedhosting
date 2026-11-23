@@ -45,6 +45,11 @@ interface LocationPickerProps {
      * in/out check still uses townshipBoundary. Absent everywhere else.
      */
     regionOutlines?: RegionOutline[] | null;
+    /**
+     * Hide the built-in "outside the boundary" line under the map, for a page
+     * that says it itself (the county front door's notice). Off by default.
+     */
+    hideOutOfBoundsNotice?: boolean;
     customLayers?: MapLayer[]; // Custom GeoJSON layers (parks, storm drains, etc.)
     /**
      * The category being reported. When set, the polygon layers an admin put
@@ -71,6 +76,7 @@ export default function LocationPicker({
     config,
     townshipBoundary,
     regionOutlines = null,
+    hideOutOfBoundsNotice = false,
     customLayers = [],
     outlineCategory = null,
     defaultCenter = CONTINENTAL_US_CENTER,
@@ -867,7 +873,7 @@ export default function LocationPicker({
                 The icon is decorative -- as a bare emoji it was read out as
                 "warning sign", ahead of the sentence that says the same thing
                 (1.1.1). */}
-            {isOutOfBounds && (
+            {isOutOfBounds && !hideOutOfBoundsNotice && (
                 <div
                     role="alert"
                     className="flex items-center gap-2 text-sm bg-red-500/10 rounded-xl px-4 py-3 border border-red-500/30"

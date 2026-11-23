@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle2, Landmark } from 'lucide-react';
+import { CheckCircle2, Landmark, MapPin } from 'lucide-react';
 
 /**
  * "This falls within <Town>" -- shown on a regional front door once the
@@ -17,7 +17,7 @@ export interface WithinTownPlace {
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-export default function WithinTownCard({ place }: { place: WithinTownPlace }) {
+export default function WithinTownCard({ place, movedFrom }: { place: WithinTownPlace; movedFrom?: string | null }) {
     const reduce = useReducedMotion();
     const color = place.color && HEX.test(place.color) ? place.color : '#6366f1';
 
@@ -69,9 +69,44 @@ export default function WithinTownCard({ place }: { place: WithinTownPlace }) {
                     >
                         {place.name}
                     </h2>
+                    {movedFrom && movedFrom !== place.name && (
+                        <motion.p
+                            initial={reduce ? false : { opacity: 0, x: -6 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: 0.15 }}
+                            data-testid="moved-from"
+                            className="mt-1 text-xs text-white/60 [overflow-wrap:anywhere]"
+                        >
+                            Moved from {movedFrom}
+                        </motion.p>
+                    )}
                 </div>
                 <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-300" aria-hidden="true" />
             </div>
         </motion.section>
+    );
+}
+
+/**
+ * The same place, small: shown on the form under the problem's name, so the
+ * resident always sees which town the pin is in. Keyed by the town, so a pin
+ * moved into another one animates the change.
+ */
+export function TownChip({ place }: { place: WithinTownPlace }) {
+    const reduce = useReducedMotion();
+    const color = place.color && HEX.test(place.color) ? place.color : '#6366f1';
+    return (
+        <motion.span
+            key={place.name}
+            data-testid="town-chip"
+            initial={reduce ? false : { opacity: 0, scale: 0.9, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', damping: 20, stiffness: 300 }}
+            className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium text-white/90"
+            style={{ borderColor: `${color}99`, background: `linear-gradient(90deg, ${color}40, ${color}14)` }}
+        >
+            <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{place.name}</span>
+        </motion.span>
     );
 }

@@ -22,6 +22,7 @@ import {
     MapPinOff,
     EyeOff,
     Map as MapIcon,
+    ExternalLink,
 } from 'lucide-react';
 import { Button, Input, Textarea, Card, Chip, Checkbox } from '../components/ui';
 import LocationPicker from '../components/LocationPicker';
@@ -37,7 +38,8 @@ import TrackRequests from '../components/TrackRequests';
 import PlatformFeedback from '../components/PlatformFeedback';
 import LanguageSelector from '../components/LanguageSelector';
 import StaffDashboardMap from '../components/StaffDashboardMap';
-import WithinTownCard from '../components/WithinTownCard';
+import WithinTownCard, { TownChip } from '../components/WithinTownCard';
+import SpotNotice from '../components/SpotNotice';
 import { useSettings } from '../context/SettingsContext';
 import { useTranslation } from '../context/TranslationContext';
 import { useAnnounce } from '../context/AccessibilityContext';
@@ -61,6 +63,9 @@ type Step = 'categories' | 'form' | 'success';
 
 
 
+
+/** Location-first: what to do when the pin is outside every participating place. */
+const OUTSIDE_BODY = 'Please place the pin inside the outlined area.';
 
 export default function ResidentPortal() {
     const { settings } = useSettings();
@@ -477,8 +482,13 @@ export default function ResidentPortal() {
     const [spotInfo, setSpotInfo] = useState<LocationResolution | null>(null);
     const [spotLoading, setSpotLoading] = useState(false);
     const [spotError, setSpotError] = useState<string | null>(null);
-    const [movedNotice, setMovedNotice] = useState<string | null>(null);
+    const [movedNotice, setMovedNotice] = useState<{ tone: 'moved' | 'outside'; title: string; body?: string } | null>(null);
+    // The member town the pin was in before it moved into another one.
+    const [movedFrom, setMovedFrom] = useState<string | null>(null);
+    const spotInfoRef = useRef<LocationResolution | null>(null);
     const [submittedHandler, setSubmittedHandler] = useState<string | null>(null);
+    // Location-first: the same request on the handling town's own portal.
+    const [submittedTrackUrl, setSubmittedTrackUrl] = useState<string | null>(null);
     const spotSeq = useRef(0);
 
 
@@ -550,20 +560,27 @@ export default function ResidentPortal() {
             if (seq !== spotSeq.current) return null;
             const list = info.status === 'outside' ? [] : await api.getServices({ lat: here.lat, lng: here.lng });
             if (seq !== spotSeq.current) return null;
+            const before = spotInfoRef.current;
+            // Same place: keep whatever it said. Member to member: name the old
+            // town. Anything else: nothing to say.
+            setMovedFrom((prev) => (before?.key === info.key ? prev
+                : before?.status === 'member' && info.status === 'member' ? before.place?.name ?? null
+                    : null));
+            spotInfoRef.current = info;
             setSpotInfo(info);
             setServices(list);
             const name = info.place?.name;
             announce(
-                info.status === 'member' ? `This falls within ${name}. Choose the problem.`
-                    : info.status === 'non_member' ? `${name} isn't part of this service. Its contact details are shown.`
-                        : 'That spot is outside the service area.',
+                info.status === 'member' ? `This location is in ${name}. Choose a category.`
+                    : info.status === 'non_member' ? `${name} is not part of this service. Its contacts are shown.`
+                        : 'That location is outside the service area.',
             );
             return { info, list };
         } catch {
             if (seq === spotSeq.current) {
                 setSpotInfo(null);
                 setServices([]);
-                setSpotError("We couldn't look up that spot. Try again in a moment.");
+                setSpotError("We couldn't look up that location. Please try again in a moment.");
             }
             return null;
         } finally {
@@ -685,20 +702,45 @@ export default function ResidentPortal() {
         void checkRoadBasedBlocking(service, spot.lat, spot.lng);
     }
 
-    /** Location-first: the pin moved on the form. A different town (or a spot
-     *  where this problem is not offered) means choosing the problem again;
-     *  what the resident typed is kept. */
+    /** Location-first: the pin moved on the form.
+     *
+     *  - Same place, same problem offered: nothing changes (the road check the
+     *    picker already ran covers a state road or the Turnpike).
+     *  - Another member town that offers the same problem (same code, else the
+     *    same name): the form stays, filled in as it is, and becomes that
+     *    town's version of the problem (its questions, its routing). The chip
+     *    under the problem's name changes to the new town. The same holds in a
+     *    town outside the service for a problem it still lists (a county one).
+     *  - Anywhere else (a town without that problem, a town outside the
+     *    service, outside the county): back to the problems for the new spot,
+     *    with a notice saying why. What the resident typed is kept. */
     async function handleFormPinMoved(loc: { address: string; lat: number | null; lng: number | null }) {
         const before = spotInfo?.key;
-        const code = selectedService?.service_code;
+        const current = selectedService;
         const found = await chooseSpot(loc);
-        if (!found) return;
-        const stillHere = found.list.some((s) => s.service_code === code);
-        if (found.info.key === before && stillHere) return;
-        const name = found.info.place?.name;
-        setMovedNotice(found.info.status === 'outside'
-            ? 'That spot is outside the service area. Choose one inside the outline.'
-            : `That spot is in ${name}. Choose the problem again for this spot.`);
+        if (!found || !current) return;
+        const { info, list } = found;
+        const name = info.place?.name ?? '';
+        const norm = (v: string) => v.trim().toLowerCase();
+        const same = info.status === 'outside' ? undefined
+            : list.find((s) => s.service_code === current.service_code)
+                ?? list.find((s) => norm(s.service_name) === norm(current.service_name));
+        if (same && info.key === before) return;
+        if (same) {
+            setMovedNotice(null);
+            setSelectedService(same);
+            setFormData((prev) => ({ ...prev, service_code: same.service_code }));
+            applyServiceRouting(same);
+            if (loc.lat != null && loc.lng != null) void checkRoadBasedBlocking(same, loc.lat, loc.lng);
+            announce(`This location is in ${name}. Your report is unchanged.`);
+            return;
+        }
+        setMovedNotice(info.status === 'outside'
+            ? { tone: 'outside', title: 'Outside the service area', body: OUTSIDE_BODY }
+            : info.status === 'non_member'
+                ? { tone: 'moved', title: `Moved to ${name}`, body: `${name} is not part of this service. Its contacts are below.` }
+                : { tone: 'moved', title: `Moved to ${name}`,
+                    body: `${name} does not offer "${current.service_name}". Please choose a category for this location. Your details are kept.` });
         endVisit('back');
         setSelectedService(null);
         setIsBlocked(false);
@@ -925,8 +967,10 @@ export default function ResidentPortal() {
             }, inlineFallback);
             setSubmittedId(result.service_request_id);
             // Location-first: who has it, said for information only.
-            setSubmittedHandler(
-                (result as ServiceRequest & { handled_by?: { name?: string } }).handled_by?.name || null,
+            const handledBy = (result as ServiceRequest & { handled_by?: { name?: string; track_url?: string } }).handled_by;
+            setSubmittedHandler(handledBy?.name || null);
+            setSubmittedTrackUrl(
+                handledBy?.track_url && /^https:\/\//.test(handledBy.track_url) ? handledBy.track_url : null,
             );
             // Filed after all: a redirect earlier in this visit does not count.
             endVisit('filed');
@@ -1241,7 +1285,7 @@ export default function ResidentPortal() {
                                         className="text-lg text-white/60 max-w-xl mx-auto"
                                     >
                                         {locationFirst
-                                            ? "Report issues, request services, and help make our community better. Start with where the problem is."
+                                            ? "Report issues, request services, and help make our community better. Choose a location below to get started."
                                             : "Report issues, request services, and help make our community better. Select a category below to get started."}
                                     </motion.p>
 
@@ -1300,11 +1344,8 @@ export default function ResidentPortal() {
                                 {locationFirst ? (
                                     <div className="space-y-6">
                                         {movedNotice && (
-                                            <div
-                                                role="status"
-                                                className="max-w-3xl mx-auto p-4 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-100 text-sm"
-                                            >
-                                                {movedNotice}
+                                            <div className="max-w-3xl mx-auto">
+                                                <SpotNotice {...movedNotice} />
                                             </div>
                                         )}
 
@@ -1337,6 +1378,7 @@ export default function ResidentPortal() {
                                                     config={mapConfig}
                                                     townshipBoundary={townshipBoundary}
                                                     regionOutlines={regionOutlines}
+                                                    hideOutOfBoundsNotice
                                                     value={spot ?? { address: '', lat: null, lng: null }}
                                                     defaultZoom={12}
                                                     onChange={(loc) => {
@@ -1356,10 +1398,16 @@ export default function ResidentPortal() {
                                             </div>
                                         )}
 
-                                        {spotInfo && !spotLoading && (
+                                        {/* A moved pin keeps the last answer on screen, dimmed, until
+                                            the new one arrives: no flash of skeleton between towns. */}
+                                        <div
+                                            aria-busy={spotLoading}
+                                            className={`space-y-6 transition-opacity duration-200 ${spotLoading && spotInfo ? 'opacity-50 pointer-events-none' : ''}`}
+                                        >
+                                        {spotInfo && (
                                             <div className="max-w-3xl mx-auto space-y-4">
                                                 {spotInfo.status === 'member' && spotInfo.place && (
-                                                    <WithinTownCard place={spotInfo.place} />
+                                                    <WithinTownCard place={spotInfo.place} movedFrom={movedNotice ? null : movedFrom} />
                                                 )}
                                                 {spotInfo.status === 'non_member' && spotInfo.notice && (
                                                     <RedirectNotice
@@ -1373,17 +1421,19 @@ export default function ResidentPortal() {
                                                         }))}
                                                     />
                                                 )}
-                                                {spotInfo.status === 'outside' && (
-                                                    <div role="status" className="p-4 rounded-xl bg-red-500/20 border border-red-500/30 text-red-200">
-                                                        That spot is outside the service area. Choose one inside the outline.
-                                                    </div>
+                                                {spotInfo.status === 'outside' && !movedNotice && (
+                                                    <SpotNotice
+                                                        tone="outside"
+                                                        title="Outside the service area"
+                                                        body={OUTSIDE_BODY}
+                                                    />
                                                 )}
                                             </div>
                                         )}
 
-                                        {spotLoading && <CategoryGridSkeleton />}
+                                        {spotLoading && !spotInfo && <CategoryGridSkeleton />}
 
-                                        {spotInfo && spotInfo.status !== 'outside' && !spotLoading && !spotError && (
+                                        {spotInfo && spotInfo.status !== 'outside' && !spotError && (
                                             services.length > 0 ? (
                                                 <div className="space-y-4">
                                                     <h2 className="text-lg sm:text-xl font-semibold text-white text-center">
@@ -1420,10 +1470,11 @@ export default function ResidentPortal() {
                                                 </div>
                                             ) : (
                                                 <p className="text-center text-white/60 max-w-3xl mx-auto">
-                                                    This spot can't be reported here. Use the contacts above.
+                                                    This location can't be reported here. Please use the contacts above.
                                                 </p>
                                             )
                                         )}
+                                        </div>
                                     </div>
                                 ) : (
                                     <>
@@ -1610,6 +1661,9 @@ export default function ResidentPortal() {
                                             {selectedService.service_name}
                                         </h1>
                                         <p className="text-sm text-white/50">{selectedService.description}</p>
+                                        {locationFirst && spotInfo?.status === 'member' && spotInfo.place && (
+                                            <TownChip place={spotInfo.place} />
+                                        )}
                                     </div>
                                 </div>
 
@@ -1670,6 +1724,7 @@ export default function ResidentPortal() {
                                                             config={mapConfig}
                                                             townshipBoundary={townshipBoundary}
                                                             regionOutlines={locationFirst ? regionOutlines : undefined}
+                                                            hideOutOfBoundsNotice={locationFirst}
                                                             customLayers={mapLayers.filter(layer => {
                                                                 // Check if layer is visible
                                                                 if ((layer as any).visible_on_map === false) return false;
@@ -2129,6 +2184,21 @@ export default function ResidentPortal() {
                                             <Search className="w-5 h-5" aria-hidden="true" />
                                             Track this request
                                         </button>
+                                    )}
+                                    {/* Location-first: the report lives in the town's own
+                                        system, so it can be followed there as well. */}
+                                    {locationFirst && submittedId && submittedTrackUrl && submittedHandler && (
+                                        <a
+                                            href={submittedTrackUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            data-testid="town-track-link"
+                                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm text-white/70 hover:text-white underline-offset-4 hover:underline"
+                                        >
+                                            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                                            <span>Also available on {submittedHandler}&apos;s website</span>
+                                            <span className="sr-only"> (opens in a new tab)</span>
+                                        </a>
                                     )}
                                     <Button onClick={handleReset} size="lg" variant="secondary" className="w-full">
                                         Submit Another Request

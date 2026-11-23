@@ -115,7 +115,7 @@ def test_heavy_requests_wait_then_get_a_503(portal, fake, monkeypatch):  # noqa:
     monkeypatch.setattr(portal_api, "HEAVY_WAIT", 0.05)
     portal.hub.heavy_slots = asyncio.Semaphore(0)  # every slot taken
     r = portal.post(SUBMIT, json=report(ALDER_CLEAR, "POTHOLE"))
-    assert r.status_code == 503 and "Try again" in r.json()["detail"] and r.headers["retry-after"]
+    assert r.status_code == 503 and "try again" in r.json()["detail"] and r.headers["retry-after"]
     r = portal.post("/api/open311/v2/photos/screen", files={"file": ("p.jpg", b"\xff\xd8\xff0", "image/jpeg")})
     assert r.status_code == 503
     assert not [q for q in fake.requests if q.method == "POST"]

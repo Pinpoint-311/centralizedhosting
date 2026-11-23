@@ -60,7 +60,8 @@ const { state, api } = vi.hoisted(() => {
         getPublicRequests: vi.fn(async () => []),
         roadCheck: vi.fn(async () => ({ blocked: false, detected_road: null })),
         createRequest: vi.fn(async () => ({
-            service_request_id: 'REQ-20261111-ABCD1234', handled_by: { id: 'county', name: 'Mercer County' },
+            service_request_id: 'REQ-20261111-ABCD1234',
+            handled_by: { id: 'county', name: 'Mercer County', track_url: 'https://county.example/#track/REQ-20261111-ABCD1234' },
         })),
         reportRedirectVisitEnd: vi.fn(),
     };
@@ -232,6 +233,10 @@ describe('location-first report', () => {
             address: '1 Main St, Hamilton', description: 'Deep pothole by the school' });
         // Who has it, for information.
         expect(screen.getByText(/Mercer County has your report/)).toBeTruthy();
+        // And it can be followed on that town's own site too.
+        const link = screen.getByTestId('town-track-link');
+        expect(link.getAttribute('href')).toBe('https://county.example/#track/REQ-20261111-ABCD1234');
+        expect(link.textContent).toContain("Also available on Mercer County's website");
     });
 
     it('moving the pin into another town sends the resident back to choose again, keeping what they typed', async () => {
@@ -243,8 +248,11 @@ describe('location-first report', () => {
         await user.type(screen.getByLabelText(/Description/), 'Something is broken here');
 
         await pinAt(user, 'ewing', 'form');
-        expect(await screen.findByText('That spot is in Ewing Township. Choose the problem again for this spot.'))
-            .toBeTruthy();
+        const notice = await screen.findByTestId('spot-notice');
+        expect(within(notice).getByText('Moved to Ewing Township')).toBeTruthy();
+        expect(within(notice).getByText(
+            'Ewing Township does not offer "Pothole". Please choose a category for this location. Your details are kept.',
+        )).toBeTruthy();
         expect(within(await screen.findByTestId('within-town-card'))
             .getByRole('heading', { name: 'Ewing Township' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Pothole/ })).toBeNull();
@@ -265,11 +273,59 @@ describe('location-first report', () => {
         await pinAt(user, 'hamilton', 'form');
         await waitFor(() => expect(api.resolveLocation).toHaveBeenCalledTimes(2));
         expect(screen.getByRole('heading', { level: 1, name: 'Pothole' })).toBeTruthy();
-        expect(screen.queryByText(/Choose the problem again/)).toBeNull();
+        expect(screen.queryByTestId('spot-notice')).toBeNull();
+        expect(within(screen.getByTestId('town-chip')).getByText('Hamilton Township')).toBeTruthy();
+    });
+
+    it('moving the pin into another town that offers the same category keeps the form as that town\'s', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'hamilton');
+        await user.click(await screen.findByRole('button', { name: /^County park/ }));
+        await screen.findByRole('heading', { level: 1, name: 'County park' });
+        await user.type(screen.getByLabelText(/Description/), 'Broken bench');
+
+        await pinAt(user, 'ewing', 'form');
+        await waitFor(() => expect(within(screen.getByTestId('town-chip')).getByText('Ewing Township')).toBeTruthy());
+        expect(screen.getByRole('heading', { level: 1, name: 'County park' })).toBeTruthy();
+        expect((screen.getByLabelText(/Description/) as HTMLTextAreaElement).value).toBe('Broken bench');
+        expect(screen.queryByTestId('spot-notice')).toBeNull();
+        await waitFor(() => expect(api.roadCheck).toHaveBeenLastCalledWith('PARK', 40.27, -74.8));
+
+        await user.type(screen.getByLabelText(/^Email/), 'resident@example.com');
+        await user.click(screen.getByRole('button', { name: /Submit Request/ }));
+        await screen.findByRole('heading', { level: 1, name: 'Request submitted' });
+        expect((api.createRequest.mock.calls[0] as any[])[0]).toMatchObject({ service_code: 'PARK', lat: 40.27, long: -74.8 });
+    });
+
+    it('moving the pin outside the county goes back with a notice', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'hamilton');
+        await user.click(await screen.findByRole('button', { name: /^Pothole/ }));
+        await screen.findByRole('heading', { level: 1, name: 'Pothole' });
+        await pinAt(user, 'outside', 'form');
+        const notice = await screen.findByTestId('spot-notice');
+        expect(within(notice).getByText('Outside the service area')).toBeTruthy();
+        expect(screen.getAllByTestId('spot-notice')).toHaveLength(1);
+        expect(screen.queryByRole('heading', { level: 1, name: 'Pothole' })).toBeNull();
+    });
+
+    it('moving the home pin from one town to another names the town it left', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'hamilton');
+        await screen.findByTestId('within-town-card');
+        expect(screen.queryByTestId('moved-from')).toBeNull();
+        await pinAt(user, 'ewing');
+        await waitFor(() => expect(screen.getByTestId('moved-from').textContent).toBe('Moved from Hamilton Township'));
+        await pinAt(user, 'ewing');
+        await waitFor(() => expect(api.resolveLocation).toHaveBeenCalledTimes(3));
+        expect(screen.getByTestId('moved-from').textContent).toBe('Moved from Hamilton Township');
     });
 
     it('a refusal from the front door is shown as it was given', async () => {
-        api.createRequest.mockRejectedValueOnce(new Error("That problem isn't offered at this spot. Choose it again."));
+        api.createRequest.mockRejectedValueOnce(new Error("That category is not offered at this location. Please choose a category again."));
         const user = userEvent.setup();
         render(<ResidentPortal />);
         await pinAt(user, 'hamilton');
@@ -277,7 +333,7 @@ describe('location-first report', () => {
         await user.type(await screen.findByLabelText(/Description/), 'Deep pothole by the school');
         await user.type(screen.getByLabelText(/^Email/), 'resident@example.com');
         await user.click(screen.getByRole('button', { name: /Submit Request/ }));
-        expect(await screen.findByText("That problem isn't offered at this spot. Choose it again.")).toBeTruthy();
+        expect(await screen.findByText("That category is not offered at this location. Please choose a category again.")).toBeTruthy();
     });
 });
 
