@@ -90,9 +90,11 @@ describe('region outlines (regional front door)', () => {
         render(<LocationPicker config={{ provider: 'google', apiKey: 'k' } as any} onChange={() => {}}
             regionOutlines={regions} />);
         const add = fake.map.addGeoJsonLayer as unknown as ReturnType<typeof vi.fn>;
-        await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
-        expect(add.mock.calls.map((c: any[]) => c[0].data)).toEqual(regions.map(r => r.geojson));
-        expect(add.mock.calls.map((c: any[]) => c[0].style.strokeColor)).toEqual(['#22c55e', '#38bdf8']);
+        // Each region: a pale halo underneath, then its own colour on top.
+        await waitFor(() => expect(add).toHaveBeenCalledTimes(4));
+        expect(add.mock.calls.map((c: any[]) => c[0].data)).toEqual(regions.flatMap(r => [r.geojson, r.geojson]));
+        expect(add.mock.calls.map((c: any[]) => c[0].style.strokeColor))
+            .toEqual(['#ffffff', '#22c55e', '#ffffff', '#38bdf8']);
         expect(add.mock.calls.every((c: any[]) => c[0].style.clickable === false)).toBe(true);
     });
 

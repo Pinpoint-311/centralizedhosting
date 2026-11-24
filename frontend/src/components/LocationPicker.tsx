@@ -194,6 +194,17 @@ export default function LocationPicker({
         const handles: Array<{ remove(): void }> = [];
         for (const region of regionOutlines) {
             try {
+                // A pale halo under each line, so the outline reads on any
+                // basemap: the line against light map tiles, the halo against
+                // dark satellite imagery. Drawn first, so it sits underneath.
+                handles.push(map.addGeoJsonLayer({
+                    data: region.geojson,
+                    style: {
+                        fillColor: '#ffffff', fillOpacity: 0,
+                        strokeColor: '#ffffff', strokeWidth: 4, strokeOpacity: 0.55,
+                        clickable: false,
+                    },
+                }));
                 handles.push(map.addGeoJsonLayer({
                     data: region.geojson,
                     style: {
