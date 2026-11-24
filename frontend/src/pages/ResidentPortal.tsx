@@ -483,9 +483,12 @@ export default function ResidentPortal() {
     const [spotLoading, setSpotLoading] = useState(false);
     const [spotError, setSpotError] = useState<string | null>(null);
     const [movedNotice, setMovedNotice] = useState<{ tone: 'moved' | 'outside'; title: string; body?: string } | null>(null);
-    // The member town the pin was in before it moved into another one.
-    const [movedFrom, setMovedFrom] = useState<string | null>(null);
-    const spotInfoRef = useRef<LocationResolution | null>(null);
+    // Said once, then it goes: what's on screen below it already shows the new spot.
+    useEffect(() => {
+        if (!movedNotice) return;
+        const t = window.setTimeout(() => setMovedNotice(null), 6000);
+        return () => window.clearTimeout(t);
+    }, [movedNotice]);
     const [submittedHandler, setSubmittedHandler] = useState<string | null>(null);
     // Location-first: the same request on the handling town's own portal.
     const [submittedTrackUrl, setSubmittedTrackUrl] = useState<string | null>(null);
@@ -560,13 +563,6 @@ export default function ResidentPortal() {
             if (seq !== spotSeq.current) return null;
             const list = info.status === 'outside' ? [] : await api.getServices({ lat: here.lat, lng: here.lng });
             if (seq !== spotSeq.current) return null;
-            const before = spotInfoRef.current;
-            // Same place: keep whatever it said. Member to member: name the old
-            // town. Anything else: nothing to say.
-            setMovedFrom((prev) => (before?.key === info.key ? prev
-                : before?.status === 'member' && info.status === 'member' ? before.place?.name ?? null
-                    : null));
-            spotInfoRef.current = info;
             setSpotInfo(info);
             setServices(list);
             const name = info.place?.name;
@@ -741,9 +737,9 @@ export default function ResidentPortal() {
         setMovedNotice(info.status === 'outside'
             ? { tone: 'outside', title: 'Outside the service area', body: OUTSIDE_BODY }
             : info.status === 'non_member'
-                ? { tone: 'moved', title: `Moved to ${name}`, body: `${name} is not part of this service. Its contacts are below.` }
-                : { tone: 'moved', title: `Moved to ${name}`,
-                    body: `${name} does not offer "${current.service_name}". Please choose a category for this location. Your details are kept.` });
+                ? { tone: 'moved', title: `${name} is not part of this service`, body: 'Its contacts are below.' }
+                : { tone: 'moved', title: `"${current.service_name}" is not offered in ${name}`,
+                    body: 'Please choose a category for this location. Your details are kept.' });
         endVisit('back');
         setSelectedService(null);
         setIsLocationOutOfBounds(false);
@@ -1347,11 +1343,18 @@ export default function ResidentPortal() {
 
                                 {locationFirst ? (
                                     <div className="space-y-6">
-                                        {movedNotice && (
-                                            <div className="max-w-3xl mx-auto">
-                                                <SpotNotice {...movedNotice} />
-                                            </div>
-                                        )}
+                                        <AnimatePresence>
+                                            {movedNotice && (
+                                                <motion.div
+                                                    key="spot-notice"
+                                                    className="max-w-3xl mx-auto"
+                                                    exit={{ opacity: 0, height: 0 }}
+                                                    transition={{ duration: 0.3 }}
+                                                >
+                                                    <SpotNotice {...movedNotice} />
+                                                </motion.div>
+                                            )}
+                                        </AnimatePresence>
 
                                         {/* Where the category grid sits on a town's portal:
                                             the spot comes first here, and decides which
@@ -1411,7 +1414,7 @@ export default function ResidentPortal() {
                                         {spotInfo && (
                                             <div className="max-w-3xl mx-auto space-y-4">
                                                 {spotInfo.status === 'member' && spotInfo.place && (
-                                                    <WithinTownCard place={spotInfo.place} movedFrom={movedNotice ? null : movedFrom} />
+                                                    <WithinTownCard place={spotInfo.place} />
                                                 )}
                                                 {spotInfo.status === 'non_member' && spotInfo.notice && (
                                                     <RedirectNotice

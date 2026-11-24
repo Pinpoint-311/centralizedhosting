@@ -17,7 +17,7 @@ export interface WithinTownPlace {
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-export default function WithinTownCard({ place, movedFrom }: { place: WithinTownPlace; movedFrom?: string | null }) {
+export default function WithinTownCard({ place }: { place: WithinTownPlace }) {
     const reduce = useReducedMotion();
     const color = place.color && HEX.test(place.color) ? place.color : '#6366f1';
 
@@ -69,17 +69,6 @@ export default function WithinTownCard({ place, movedFrom }: { place: WithinTown
                     >
                         {place.name}
                     </h2>
-                    {movedFrom && movedFrom !== place.name && (
-                        <motion.p
-                            initial={reduce ? false : { opacity: 0, x: -6 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: 0.15 }}
-                            data-testid="moved-from"
-                            className="mt-1 text-xs text-white/60 [overflow-wrap:anywhere]"
-                        >
-                            Moved from {movedFrom}
-                        </motion.p>
-                    )}
                 </div>
                 <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-300" aria-hidden="true" />
             </div>

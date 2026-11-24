@@ -244,7 +244,7 @@ describe('location-first report', () => {
         expect(link.textContent).toContain("Also available on Mercer County's website");
     });
 
-    it('moving the pin into another town sends the resident back to choose again, keeping what they typed', async () => {
+    it('moving the pin into another town sends the resident back to choose again, keeping what they typed', { timeout: 20000 }, async () => {
         const user = userEvent.setup();
         render(<ResidentPortal />);
         await pinAt(user, 'hamilton');
@@ -254,13 +254,14 @@ describe('location-first report', () => {
 
         await pinAt(user, 'ewing', 'form');
         const notice = await screen.findByTestId('spot-notice');
-        expect(within(notice).getByText('Moved to Ewing Township')).toBeTruthy();
-        expect(within(notice).getByText(
-            'Ewing Township does not offer "Pothole". Please choose a category for this location. Your details are kept.',
-        )).toBeTruthy();
+        expect(within(notice).getByText('"Pothole" is not offered in Ewing Township')).toBeTruthy();
+        expect(within(notice).getByText('Please choose a category for this location. Your details are kept.')).toBeTruthy();
+        expect(screen.queryByText(/Moved (to|from)/)).toBeNull();
         expect(within(await screen.findByTestId('within-town-card'))
             .getByRole('heading', { name: 'Ewing Township' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Pothole/ })).toBeNull();
+        // Said once, not kept on screen.
+        await waitFor(() => expect(screen.queryByTestId('spot-notice')).toBeNull(), { timeout: 8000 });
 
         await user.click(screen.getByRole('button', { name: /Missed trash/ }));
         await screen.findByRole('heading', { level: 1, name: 'Missed trash' });
@@ -323,17 +324,15 @@ describe('location-first report', () => {
         expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(false);
     });
 
-    it('moving the home pin from one town to another names the town it left', async () => {
+    it('moving the home pin from one town to another just shows the new town', async () => {
         const user = userEvent.setup();
         render(<ResidentPortal />);
         await pinAt(user, 'hamilton');
         await screen.findByTestId('within-town-card');
-        expect(screen.queryByTestId('moved-from')).toBeNull();
         await pinAt(user, 'ewing');
-        await waitFor(() => expect(screen.getByTestId('moved-from').textContent).toBe('Moved from Hamilton Township'));
-        await pinAt(user, 'ewing');
-        await waitFor(() => expect(api.resolveLocation).toHaveBeenCalledTimes(3));
-        expect(screen.getByTestId('moved-from').textContent).toBe('Moved from Hamilton Township');
+        await waitFor(() => expect(within(screen.getByTestId('within-town-card')).getByText('Ewing Township')).toBeTruthy());
+        expect(screen.queryByText(/Moved (to|from)/)).toBeNull();
+        expect(screen.queryByTestId('spot-notice')).toBeNull();
     });
 
     it('a refusal from the front door is shown as it was given', async () => {
