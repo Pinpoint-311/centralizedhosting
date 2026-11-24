@@ -2296,8 +2296,11 @@ export default function AdminConsole() {
                         )}
 
 
-                        {/* Integrations Tab - Card-based Setup & Integrations */}
-                        {currentTab === 'integration' && (
+                        {/* Integrations Tab - Card-based Setup & Integrations. Not on a
+                            regional console: the setup-guide redirect can ask for it for one
+                            render before the host tabs apply, and its Open311 panel would
+                            call routes the console does not have. */}
+                        {currentTab === 'integration' && !isHost && (
                             <div className="space-y-6">
                                 <SetupIntegrationsPage
                                     secrets={secrets}
