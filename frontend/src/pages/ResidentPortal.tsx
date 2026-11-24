@@ -40,6 +40,8 @@ import LanguageSelector from '../components/LanguageSelector';
 import StaffDashboardMap from '../components/StaffDashboardMap';
 import WithinTownCard, { TownChip } from '../components/WithinTownCard';
 import SpotNotice from '../components/SpotNotice';
+import SpotMismatchNotice, { type SpotMismatchKind } from '../components/SpotMismatchNotice';
+import HandlerSection from '../components/HandlerSection';
 import { useSettings } from '../context/SettingsContext';
 import { useTranslation } from '../context/TranslationContext';
 import { useAnnounce } from '../context/AccessibilityContext';
@@ -66,6 +68,23 @@ type Step = 'categories' | 'form' | 'success';
 
 /** Location-first: what to do when the pin is outside every participating place. */
 const OUTSIDE_BODY = 'Please place the pin inside the outlined area.';
+
+/** Location-first: a spot's categories by the agency that handles them, the
+ *  spot's own town first. Categories without a handler form one group. */
+function groupByHandler(list: ServiceDefinition[], townId: string | null) {
+    const groups: { key: string; name: string; color: string | null; sealUrl: string | null; services: ServiceDefinition[] }[] = [];
+    for (const s of list) {
+        const h = s.handled_by;
+        const key = h?.id ?? h?.name ?? '';
+        let g = groups.find((x) => x.key === key);
+        if (!g) {
+            g = { key, name: h?.name ?? '', color: h?.color ?? null, sealUrl: h?.seal_url ?? null, services: [] };
+            groups.push(g);
+        }
+        g.services.push(s);
+    }
+    return groups.sort((a, b) => Number(b.key === townId) - Number(a.key === townId));
+}
 
 export default function ResidentPortal() {
     const { settings } = useSettings();
@@ -482,13 +501,14 @@ export default function ResidentPortal() {
     const [spotInfo, setSpotInfo] = useState<LocationResolution | null>(null);
     const [spotLoading, setSpotLoading] = useState(false);
     const [spotError, setSpotError] = useState<string | null>(null);
-    const [movedNotice, setMovedNotice] = useState<{ tone: 'moved' | 'outside'; title: string; body?: string } | null>(null);
-    // Said once, then it goes: what's on screen below it already shows the new spot.
-    useEffect(() => {
-        if (!movedNotice) return;
-        const t = window.setTimeout(() => setMovedNotice(null), 6000);
-        return () => window.clearTimeout(t);
-    }, [movedNotice]);
+    // Location-first: the pin on the form is where the chosen category can't
+    // be reported. Shown under the map; moving the pin or switching clears it.
+    const [spotMismatch, setSpotMismatch] = useState<{
+        kind: SpotMismatchKind;
+        placeName: string | null;
+        services: ServiceDefinition[];
+        contacts: NonNullable<LocationResolution['notice']>['contacts'];
+    } | null>(null);
     const [submittedHandler, setSubmittedHandler] = useState<string | null>(null);
     // Location-first: the same request on the handling town's own portal.
     const [submittedTrackUrl, setSubmittedTrackUrl] = useState<string | null>(null);
@@ -692,7 +712,7 @@ export default function ResidentPortal() {
     /** Location-first: the form starts with the spot already chosen. */
     function applySpotTo(service: ServiceDefinition) {
         if (!locationFirstRef.current || !spot) return;
-        setMovedNotice(null);
+        setSpotMismatch(null);
         // The spot was checked on the way in; an earlier form's out-of-area
         // pin must not leave this one blocked.
         setIsLocationOutOfBounds(false);
@@ -724,34 +744,36 @@ export default function ResidentPortal() {
         const same = info.status === 'outside' ? undefined
             : list.find((s) => s.service_code === current.service_code)
                 ?? list.find((s) => norm(s.service_name) === norm(current.service_name));
-        if (same && info.key === before) return;
         if (same) {
-            setMovedNotice(null);
-            setSelectedService(same);
-            setFormData((prev) => ({ ...prev, service_code: same.service_code }));
-            applyServiceRouting(same);
-            if (loc.lat != null && loc.lng != null) void checkRoadBasedBlocking(same, loc.lat, loc.lng);
+            setSpotMismatch(null);
+            if (info.key === before && same.service_code === current.service_code) return;
+            switchFormService(same, loc.lat, loc.lng);
             announce(`This location is in ${name}. Your report is unchanged.`);
             return;
         }
-        setMovedNotice(info.status === 'outside'
-            ? { tone: 'outside', title: 'Outside the service area', body: OUTSIDE_BODY }
+        setSpotMismatch({
+            kind: info.status === 'outside' ? 'outside' : info.status === 'non_member' ? 'non_member' : 'not_offered',
+            placeName: info.place?.name ?? null,
+            services: list,
+            contacts: info.notice?.contacts?.length ? info.notice.contacts
+                : info.place && (info.place.phone || info.place.url)
+                    ? [{ name: info.place.name, phone: info.place.phone ?? null, url: info.place.url ?? null, email: null }]
+                    : [],
+        });
+        announce(info.status === 'outside'
+            ? 'This location is outside the service area.'
             : info.status === 'non_member'
-                ? { tone: 'moved', title: `${name} is not part of this service`, body: 'Its contacts are below.' }
-                : { tone: 'moved', title: `"${current.service_name}" is not offered in ${name}`,
-                    body: 'Please choose a category for this location. Your details are kept.' });
-        endVisit('back');
-        setSelectedService(null);
-        setIsLocationOutOfBounds(false);
-        setIsBlocked(false);
-        setBlockMessage('');
-        setBlockContacts([]);
-        setBlockJurisdiction(null);
-        setDetectedRoad(null);
-        pendingStepFocus.current = 'categories';
-        setStep('categories');
-        updateHash('');
-        scrollToTop('instant');
+                ? `${name} does not participate in online reporting here.`
+                : `"${current.service_name}" is not included in ${name}'s online reporting.`);
+    }
+
+    /** Location-first: the form becomes another category, details kept. */
+    function switchFormService(service: ServiceDefinition, lat: number | null, lng: number | null) {
+        setSelectedService(service);
+        setFormData((prev) => ({ ...prev, service_code: service.service_code }));
+        applyServiceRouting(service);
+        updateHash(`report/${service.service_code}`);
+        if (lat != null && lng != null) void checkRoadBasedBlocking(service, lat, lng);
     }
 
     const handleSelectService = (service: ServiceDefinition) => withViewTransition(() => {
@@ -1063,7 +1085,7 @@ export default function ResidentPortal() {
             setSpot(null);
             setSpotInfo(null);
             setServices([]);
-            setMovedNotice(null);
+            setSpotMismatch(null);
         }
         goHome({ replace: true });
     };
@@ -1343,19 +1365,6 @@ export default function ResidentPortal() {
 
                                 {locationFirst ? (
                                     <div className="space-y-6">
-                                        <AnimatePresence>
-                                            {movedNotice && (
-                                                <motion.div
-                                                    key="spot-notice"
-                                                    className="max-w-3xl mx-auto"
-                                                    exit={{ opacity: 0, height: 0 }}
-                                                    transition={{ duration: 0.3 }}
-                                                >
-                                                    <SpotNotice {...movedNotice} />
-                                                </motion.div>
-                                            )}
-                                        </AnimatePresence>
-
                                         {/* Where the category grid sits on a town's portal:
                                             the spot comes first here, and decides which
                                             problems are offered. */}
@@ -1389,7 +1398,6 @@ export default function ResidentPortal() {
                                                     value={spot ?? { address: '', lat: null, lng: null }}
                                                     defaultZoom={12}
                                                     onChange={(loc) => {
-                                                        setMovedNotice(null);
                                                         void chooseSpot(loc);
                                                     }}
                                                     placeholder="Search for an address or tap the map..."
@@ -1428,7 +1436,7 @@ export default function ResidentPortal() {
                                                         }))}
                                                     />
                                                 )}
-                                                {spotInfo.status === 'outside' && !movedNotice && (
+                                                {spotInfo.status === 'outside' && (
                                                     <SpotNotice
                                                         tone="outside"
                                                         title="Outside the service area"
@@ -1448,27 +1456,43 @@ export default function ResidentPortal() {
                                                             ? 'What is the problem?'
                                                             : 'You can still report these here'}
                                                     </h2>
-                                                    <motion.div
-                                                        initial={{ opacity: 0 }}
-                                                        animate={{ opacity: 1 }}
-                                                        className={CATEGORY_GRID_CLASS}
-                                                    >
-                                                        {filteredServices.map((service, index) => (
+                                                    {(() => {
+                                                        const grid = (list: ServiceDefinition[]) => (
                                                             <motion.div
-                                                                key={service.id}
-                                                                initial={{ opacity: 0, y: 20 }}
-                                                                animate={{ opacity: 1, y: 0 }}
-                                                                transition={{ delay: 0.04 * index }}
+                                                                initial={{ opacity: 0 }}
+                                                                animate={{ opacity: 1 }}
+                                                                className={CATEGORY_GRID_CLASS}
                                                             >
-                                                                <CategoryCard
-                                                                    name={service.service_name}
-                                                                    description={service.description}
-                                                                    icon={service.icon}
-                                                                    onSelect={() => handleSelectService(service)}
-                                                                />
+                                                                {list.map((service, index) => (
+                                                                    <motion.div
+                                                                        key={service.id}
+                                                                        initial={{ opacity: 0, y: 20 }}
+                                                                        animate={{ opacity: 1, y: 0 }}
+                                                                        transition={{ delay: 0.04 * index }}
+                                                                    >
+                                                                        <CategoryCard
+                                                                            name={service.service_name}
+                                                                            description={service.description}
+                                                                            icon={service.icon}
+                                                                            onSelect={() => handleSelectService(service)}
+                                                                        />
+                                                                    </motion.div>
+                                                                ))}
                                                             </motion.div>
-                                                        ))}
-                                                    </motion.div>
+                                                        );
+                                                        const groups = groupByHandler(filteredServices, spotInfo.place?.id ?? null);
+                                                        // One agency at a member town: the town card above already names it.
+                                                        if (groups.length <= 1 && spotInfo.status === 'member') return grid(filteredServices);
+                                                        return (
+                                                            <div className="space-y-5">
+                                                                {groups.map((g, i) => (
+                                                                    <HandlerSection key={g.key} name={g.name} color={g.color} sealUrl={g.sealUrl} index={i}>
+                                                                        {grid(g.services)}
+                                                                    </HandlerSection>
+                                                                ))}
+                                                            </div>
+                                                        );
+                                                    })()}
                                                     {filteredServices.length === 0 && (
                                                         <div className="text-center py-12">
                                                             <p className="text-white/60">No services found matching your search.</p>
@@ -1821,6 +1845,22 @@ export default function ResidentPortal() {
                                                 {/* This road belongs to someone else. detectedRoad is what
                                                     decided it, and naming it is the only way a resident can
                                                     spot a pin that landed one lane over and drag it back. */}
+                                                {locationFirst && spotMismatch && (
+                                                    <SpotMismatchNotice
+                                                        kind={spotMismatch.kind}
+                                                        placeName={spotMismatch.placeName}
+                                                        serviceName={selectedService.service_name}
+                                                        areaName={settings?.township_name}
+                                                        services={spotMismatch.services}
+                                                        contacts={spotMismatch.contacts}
+                                                        onChoose={(s) => {
+                                                            setSpotMismatch(null);
+                                                            switchFormService(s, location.lat, location.lng);
+                                                            announce(`Category changed to ${s.service_name}. Your details are kept.`);
+                                                        }}
+                                                    />
+                                                )}
+
                                                 {isBlocked && (
                                                     <RedirectNotice
                                                         variant="road"
@@ -2069,15 +2109,15 @@ export default function ResidentPortal() {
                                             dragged the pin out of town tabbed into a form with no
                                             submit control and no announcement of why. The button
                                             stays, disabled, and points at the reason. */}
-                                        {(isBlocked || isLocationOutOfBounds) && (
+                                        {(isBlocked || isLocationOutOfBounds || !!spotMismatch) && (
                                             <div
                                                 id="submit-blocked-reason"
                                                 role="alert"
-                                                className={`p-4 rounded-xl text-center border ${isLocationOutOfBounds
+                                                className={`p-4 rounded-xl text-center border ${isLocationOutOfBounds && !spotMismatch
                                                     ? 'bg-red-500/20 border-red-500/30 text-red-300'
                                                     : 'bg-amber-500/20 border-amber-500/30 text-amber-300'}`}
                                             >
-                                                {isLocationOutOfBounds ? (
+                                                {isLocationOutOfBounds && !spotMismatch ? (
                                                     <><strong>Outside the boundary:</strong> Choose a location within the municipality.</>
                                                 ) : (
                                                     <>Can&apos;t submit yet. See the notice above.</>
@@ -2099,8 +2139,8 @@ export default function ResidentPortal() {
                                             size="lg"
                                             className="w-full"
                                             isLoading={isSubmitting || photosStillChecking}
-                                            disabled={isBlocked || isLocationOutOfBounds || photosStillChecking}
-                                            aria-describedby={(isBlocked || isLocationOutOfBounds) ? 'submit-blocked-reason' : undefined}
+                                            disabled={isBlocked || isLocationOutOfBounds || !!spotMismatch || photosStillChecking}
+                                            aria-describedby={(isBlocked || isLocationOutOfBounds || spotMismatch) ? 'submit-blocked-reason' : undefined}
                                             rightIcon={<Send className="w-5 h-5" />}
                                         >
                                             {photosStillChecking ? "Checking your photos…" : "Submit Request"}

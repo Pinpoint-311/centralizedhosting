@@ -23,17 +23,22 @@ const { state, api } = vi.hoisted(() => {
         is_active: true, display_order: id, departments: [], location_mode: 'required',
         routing_mode: 'road_based', routing_config: {}, ...extra,
     });
+    const HAM = { id: 'hamilton', name: 'Hamilton Township', color: '#1d4ed8', seal_url: null };
+    const EWG = { id: 'ewing', name: 'Ewing Township', color: '#047857', seal_url: null };
+    const CTY = { id: 'county', name: 'Mercer County', color: '#7c3aed', seal_url: null };
     const lists: Record<string, any[]> = {
-        hamilton: [svc(1, 'POTHOLE', 'Pothole'), svc(2, 'STREETLIGHT', 'Streetlight out'), svc(3, 'PARK', 'County park')],
-        ewing: [svc(1, 'TRASH', 'Missed trash'), svc(2, 'PARK', 'County park')],
-        pennington: [svc(1, 'POTHOLE', 'Pothole on a county road'), svc(2, 'PARK', 'County park')],
+        hamilton: [svc(1, 'POTHOLE', 'Pothole', { handled_by: HAM }), svc(2, 'STREETLIGHT', 'Streetlight out', { handled_by: HAM }),
+            svc(3, 'PARK', 'County park', { handled_by: CTY })],
+        ewing: [svc(1, 'TRASH', 'Missed trash', { handled_by: EWG }), svc(2, 'PARK', 'County park', { handled_by: CTY })],
+        pennington: [svc(1, 'POTHOLE', 'Pothole on a county road', { handled_by: CTY }), svc(2, 'PARK', 'County park', { handled_by: CTY })],
         outside: [],
     };
     const resolutions: Record<string, any> = {
         hamilton: { status: 'member', key: 'member:Hamilton Township', notice: null,
             place: { id: 'hamilton', name: 'Hamilton Township', color: '#1d4ed8', seal_url: null } },
         ewing: { status: 'member', key: 'member:Ewing Township', notice: null,
-            place: { id: 'ewing', name: 'Ewing Township', color: '#047857', seal_url: '/brand/seal/ewing' } },
+            place: { id: 'ewing', name: 'Ewing Township', color: '#047857', seal_url: '/brand/seal/ewing',
+                phone: '609-883-2900', url: 'https://ewing.example' } },
         pennington: { status: 'non_member', key: 'non_member:Pennington Borough',
             place: { id: null, name: 'Pennington Borough', color: null, seal_url: null },
             notice: { jurisdiction: 'Pennington Borough', message: 'Call borough hall for town services.',
@@ -244,7 +249,7 @@ describe('location-first report', () => {
         expect(link.textContent).toContain("Also available on Mercer County's website");
     });
 
-    it('moving the pin into another town sends the resident back to choose again, keeping what they typed', { timeout: 20000 }, async () => {
+    it('moving the pin to a town without the category shows why on the form, with its categories and contacts', { timeout: 20000 }, async () => {
         const user = userEvent.setup();
         render(<ResidentPortal />);
         await pinAt(user, 'hamilton');
@@ -253,21 +258,56 @@ describe('location-first report', () => {
         await user.type(screen.getByLabelText(/Description/), 'Something is broken here');
 
         await pinAt(user, 'ewing', 'form');
-        const notice = await screen.findByTestId('spot-notice');
-        expect(within(notice).getByText('"Pothole" is not offered in Ewing Township')).toBeTruthy();
-        expect(within(notice).getByText('Please choose a category for this location. Your details are kept.')).toBeTruthy();
-        expect(screen.queryByText(/Moved (to|from)/)).toBeNull();
-        expect(within(await screen.findByTestId('within-town-card'))
-            .getByRole('heading', { name: 'Ewing Township' })).toBeTruthy();
-        expect(screen.queryByRole('button', { name: /^Pothole/ })).toBeNull();
-        // Said once, not kept on screen.
-        await waitFor(() => expect(screen.queryByTestId('spot-notice')).toBeNull(), { timeout: 8000 });
+        const notice = await screen.findByTestId('spot-mismatch');
+        expect(within(notice).getByRole('heading', { name: '"Pothole" is not included in Ewing Township\'s online reporting' })).toBeTruthy();
+        expect(within(notice).getByRole('link', { name: /609-883-2900/ }).getAttribute('href')).toBe('tel:6098832900');
+        // The form and its map stay; Submit waits.
+        expect(screen.getByRole('heading', { level: 1, name: 'Pothole' })).toBeTruthy();
+        expect(screen.getByTestId('form-picker')).toBeTruthy();
+        expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.queryByRole('dialog')).toBeNull();
 
-        await user.click(screen.getByRole('button', { name: /Missed trash/ }));
+        await user.click(within(notice).getByRole('button', { name: /Missed trash/ }));
         await screen.findByRole('heading', { level: 1, name: 'Missed trash' });
+        expect(screen.queryByTestId('spot-mismatch')).toBeNull();
         expect((screen.getByLabelText(/Description/) as HTMLTextAreaElement).value).toBe('Something is broken here');
+        expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(false);
         const formPicker = state.pickerProps.filter((p) => p.outlineCategory).slice(-1)[0];
         expect(formPicker.value).toMatchObject({ lat: 40.27, lng: -74.8 });
+    });
+
+    it('moving the pin back clears the notice and the report is as it was', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'hamilton');
+        await user.click(await screen.findByRole('button', { name: /^Pothole/ }));
+        await screen.findByRole('heading', { level: 1, name: 'Pothole' });
+        await user.type(screen.getByLabelText(/Description/), 'Something is broken here');
+
+        await pinAt(user, 'ewing', 'form');
+        await screen.findByTestId('spot-mismatch');
+        await pinAt(user, 'hamilton', 'form');
+        await waitFor(() => expect(screen.queryByTestId('spot-mismatch')).toBeNull());
+        expect(screen.getByRole('heading', { level: 1, name: 'Pothole' })).toBeTruthy();
+        expect((screen.getByLabelText(/Description/) as HTMLTextAreaElement).value).toBe('Something is broken here');
+        await waitFor(() => expect(within(screen.getByTestId('town-chip')).getByText('Hamilton Township')).toBeTruthy());
+        expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('moving the pin to a town outside the service names it and lists its contacts', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'hamilton');
+        await user.click(await screen.findByRole('button', { name: /^Streetlight/ }));
+        await screen.findByRole('heading', { level: 1, name: 'Streetlight out' });
+        await pinAt(user, 'pennington', 'form');
+        const notice = await screen.findByTestId('spot-mismatch');
+        expect(within(notice).getByRole('heading', { name: 'Pennington Borough does not participate in online reporting here' })).toBeTruthy();
+        expect(within(notice).getByText('You can still reach them here')).toBeTruthy();
+        expect(within(notice).getByRole('link', { name: /609-737-0276/ }).getAttribute('href')).toBe('tel:6097370276');
+        // The county's categories there are one tap away.
+        await user.click(within(notice).getByRole('button', { name: /Pothole on a county road/ }));
+        await screen.findByRole('heading', { level: 1, name: 'Pothole on a county road' });
     });
 
     it('moving the pin within the same town keeps the form', async () => {
@@ -304,24 +344,42 @@ describe('location-first report', () => {
         expect((api.createRequest.mock.calls[0] as any[])[0]).toMatchObject({ service_code: 'PARK', lat: 40.27, long: -74.8 });
     });
 
-    it('moving the pin outside the county goes back with a notice', async () => {
+    it('moving the pin outside the county says so; moving it back leaves the form usable', async () => {
         const user = userEvent.setup();
         render(<ResidentPortal />);
         await pinAt(user, 'hamilton');
         await user.click(await screen.findByRole('button', { name: /^Pothole/ }));
         await screen.findByRole('heading', { level: 1, name: 'Pothole' });
         await pinAt(user, 'outside', 'form');
-        const notice = await screen.findByTestId('spot-notice');
-        expect(within(notice).getByText('Outside the service area')).toBeTruthy();
-        expect(screen.getAllByTestId('spot-notice')).toHaveLength(1);
-        expect(screen.queryByRole('heading', { level: 1, name: 'Pothole' })).toBeNull();
+        const notice = await screen.findByTestId('spot-mismatch');
+        expect(within(notice).getByRole('heading', { name: /^This location is outside / })).toBeTruthy();
+        expect(within(notice).queryAllByRole('button')).toHaveLength(0);
+        expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(true);
 
-        // A valid spot afterwards: the next form is not left blocked.
+        await pinAt(user, 'hamilton', 'form');
+        await waitFor(() => expect(screen.queryByTestId('spot-mismatch')).toBeNull());
+        await waitFor(() => expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(false));
+    });
+
+    it('categories are grouped by who handles them, the town first', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
         await pinAt(user, 'hamilton');
-        await user.click(await screen.findByRole('button', { name: /^Pothole/ }));
-        await screen.findByRole('heading', { level: 1, name: 'Pothole' });
-        expect(screen.queryByText(/Outside the boundary/)).toBeNull();
-        expect((screen.getByRole('button', { name: /Submit Request/ }) as HTMLButtonElement).disabled).toBe(false);
+        await screen.findByRole('button', { name: /^Pothole/ });
+        const sections = screen.getAllByTestId('handler-section');
+        expect(sections.map((x) => x.getAttribute('aria-label'))).toEqual(['Handled by Hamilton Township', 'Handled by Mercer County']);
+        expect(within(sections[0]).getByRole('button', { name: /^Pothole/ })).toBeTruthy();
+        expect(within(sections[1]).getByRole('button', { name: /^County park/ })).toBeTruthy();
+    });
+
+    it('a town outside the service shows the county\'s categories in one panel', async () => {
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'pennington');
+        await screen.findByRole('button', { name: /Pothole on a county road/ });
+        const sections = screen.getAllByTestId('handler-section');
+        expect(sections).toHaveLength(1);
+        expect(sections[0].getAttribute('aria-label')).toBe('Handled by Mercer County');
     });
 
     it('moving the home pin from one town to another just shows the new town', async () => {

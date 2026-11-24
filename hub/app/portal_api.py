@@ -185,7 +185,9 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     def place_public(mid: str) -> Dict[str, Any]:
         m = cfg.members[mid]
         return {"id": mid, "name": m.display_name, "color": m.color,
-                "seal_url": f"/brand/seal/{mid}" if seals.get(mid) else None}
+                "seal_url": f"/brand/seal/{mid}" if seals.get(mid) else None,
+                # Shown when a category isn't in this member's online reporting.
+                "phone": m.phone, "url": m.public_url}
 
     # ------------------------------------------------------------ branding
     @app.get("/brand/seal/{mid}", include_in_schema=False)
@@ -387,6 +389,8 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             "departments": [],
             "routing_mode": routing_mode,
             "routing_config": out_rc,
+            # Who handles it at this spot: the page groups the categories by it.
+            "handled_by": place_public(mid),
         }
 
     async def make_plan(code: str, lat: float, lng: float, ip: str):

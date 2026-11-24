@@ -96,6 +96,9 @@ export interface ServiceDefinition {
     /** Every report in this category is kept off the public map and list. */
     hidden_from_public?: boolean;
     departments: Department[];
+    /** Regional front door only: the agency that handles this category at the
+     *  chosen spot. Towns never send it. */
+    handled_by?: { id: string | null; name: string; color?: string | null; seal_url?: string | null };
     routing_mode?: 'township' | 'third_party' | 'road_based';
     routing_config?: {
         // Township mode
@@ -464,7 +467,7 @@ export interface LocationResolution {
     status: 'member' | 'non_member' | 'outside';
     /** Changes when the spot moves into a different town. */
     key: string;
-    place: { id: string | null; name: string; color: string | null; seal_url: string | null } | null;
+    place: { id: string | null; name: string; color: string | null; seal_url: string | null; phone?: string | null; url?: string | null } | null;
     /** For a town outside the service: who to contact instead. */
     notice: {
         jurisdiction: string | null;

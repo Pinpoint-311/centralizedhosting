@@ -101,8 +101,10 @@ def test_services_need_a_spot_and_come_in_the_portal_shape(portal):
 
 def test_resolve_location_shapes(portal, cfg):
     r = portal.get("/api/resolve-location", params={"lat": ALDER_CLEAR[0], "lng": ALDER_CLEAR[1]}).json()
+    alder = cfg.members["alder"]
     assert r["status"] == "member" and r["place"] == {"id": "alder", "name": "Alder Township",
-                                                      "color": "#22c55e", "seal_url": None}
+                                                      "color": "#22c55e", "seal_url": None,
+                                                      "phone": alder.phone, "url": alder.public_url}
     assert r["notice"] is None
     r = portal.get("/api/resolve-location", params={"lat": CEDAR_CLEAR[0], "lng": CEDAR_CLEAR[1]}).json()
     assert r["status"] == "non_member" and r["place"]["name"] == "Cedar Ridge Township"
