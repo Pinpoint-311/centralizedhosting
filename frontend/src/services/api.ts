@@ -23,6 +23,14 @@ import {
     ResidentSearchResult,
     LocationResolution,
     RegionOutline,
+    RegionalRole,
+    RegionalMember,
+    RegionalMemberInput,
+    RegionalMemberCheck,
+    RegionalAgreement,
+    RegionalAgreementInput,
+    RegionalSettings,
+    RegionalHubToken,
 } from '../types';
 import type {
     CurrentVersion, NewUpgradeRequest, UpdaterRelease, UpdaterState, UpdaterTokenRecord, UpgradeRequestRecord,
@@ -128,6 +136,8 @@ export interface SystemConfig {
      *  deployment, so it is not shown to anybody. Absent or false means the
      *  per-browser dismissal decides, as it always has. */
     registration_prompt_dismissed?: boolean;
+    /** REGIONAL_ROLE. Absent means standalone. */
+    regional_role?: RegionalRole;
 }
 
 // GovTech platform integration types
@@ -1968,6 +1978,110 @@ class ApiClient {
 
     async revokeOpen311Key(keyId: number): Promise<Open311ApiKey> {
         return this.request<Open311ApiKey>(`/open311/v2/admin/keys/${keyId}/revoke`, { method: 'POST' });
+    }
+
+    // Regional console (host role). docs/design/regional-console.md
+    async getRegionalMembers(): Promise<RegionalMember[]> {
+        return this.request<RegionalMember[]>('/regional/members');
+    }
+
+    async createRegionalMember(data: RegionalMemberInput): Promise<RegionalMember> {
+        return this.request<RegionalMember>('/regional/members', { method: 'POST', body: JSON.stringify(data) });
+    }
+
+    async updateRegionalMember(id: number, data: RegionalMemberInput): Promise<RegionalMember> {
+        return this.request<RegionalMember>(`/regional/members/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+    }
+
+    async deleteRegionalMember(id: number): Promise<void> {
+        return this.request<void>(`/regional/members/${id}`, { method: 'DELETE' });
+    }
+
+    /** The key the member issued to the front door. Write-only. */
+    async setRegionalMemberKey(id: number, apiKey: string): Promise<RegionalMember> {
+        return this.request<RegionalMember>(`/regional/members/${id}/api-key`, {
+            method: 'PUT',
+            body: JSON.stringify({ api_key: apiKey }),
+        });
+    }
+
+    async deleteRegionalMemberKey(id: number): Promise<RegionalMember> {
+        return this.request<RegionalMember>(`/regional/members/${id}/api-key`, { method: 'DELETE' });
+    }
+
+    async checkRegionalMember(id: number): Promise<RegionalMemberCheck> {
+        return this.request<RegionalMemberCheck>(`/regional/members/${id}/check`, { method: 'POST' });
+    }
+
+    async getRegionalAgreements(memberId?: number): Promise<RegionalAgreement[]> {
+        const q = memberId != null ? `?member_id=${encodeURIComponent(String(memberId))}` : '';
+        return this.request<RegionalAgreement[]>(`/regional/agreements${q}`);
+    }
+
+    async createRegionalAgreement(data: RegionalAgreementInput): Promise<RegionalAgreement> {
+        return this.request<RegionalAgreement>('/regional/agreements', { method: 'POST', body: JSON.stringify(data) });
+    }
+
+    async updateRegionalAgreement(id: number, data: RegionalAgreementInput): Promise<RegionalAgreement> {
+        return this.request<RegionalAgreement>(`/regional/agreements/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+    }
+
+    async deleteRegionalAgreement(id: number): Promise<void> {
+        return this.request<void>(`/regional/agreements/${id}`, { method: 'DELETE' });
+    }
+
+    /** The signed PDF (multipart `file`, PDF only, 10 MB at most). */
+    async uploadRegionalAgreementDocument(id: number, file: File): Promise<RegionalAgreement> {
+        const formData = new FormData();
+        formData.append('file', file);
+        // No Content-Type: the browser writes the multipart boundary.
+        const response = await fetch(`${API_BASE}/regional/agreements/${id}/document`, {
+            method: 'POST',
+            headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+            body: formData,
+        });
+        if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            throw new Error((typeof err.detail === 'string' && err.detail) || friendlyHttpMessage(response.status));
+        }
+        return response.json();
+    }
+
+    /** The signed PDF, fetched with the session so it can be opened as a blob. */
+    async getRegionalAgreementDocument(id: number): Promise<Blob> {
+        const response = await fetch(`${API_BASE}/regional/agreements/${id}/document`, {
+            headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+        });
+        if (!response.ok) throw new Error(friendlyHttpMessage(response.status));
+        return response.blob();
+    }
+
+    async deleteRegionalAgreementDocument(id: number): Promise<RegionalAgreement> {
+        return this.request<RegionalAgreement>(`/regional/agreements/${id}/document`, { method: 'DELETE' });
+    }
+
+    async getRegionalSettings(): Promise<RegionalSettings> {
+        return this.request<RegionalSettings>('/regional/settings');
+    }
+
+    async updateRegionalSettings(data: RegionalSettings): Promise<RegionalSettings> {
+        return this.request<RegionalSettings>('/regional/settings', { method: 'PUT', body: JSON.stringify(data) });
+    }
+
+    async getRegionalHubTokens(): Promise<RegionalHubToken[]> {
+        return this.request<RegionalHubToken[]>('/regional/hub-tokens');
+    }
+
+    /** Answers the plaintext token once. */
+    async createRegionalHubToken(label?: string): Promise<RegionalHubToken> {
+        return this.request<RegionalHubToken>('/regional/hub-tokens', {
+            method: 'POST',
+            body: JSON.stringify({ label: label || null }),
+        });
+    }
+
+    async revokeRegionalHubToken(id: number): Promise<RegionalHubToken> {
+        return this.request<RegionalHubToken>(`/regional/hub-tokens/${id}/revoke`, { method: 'POST' });
     }
 
     async getOpen311Settings(): Promise<Open311Settings> {

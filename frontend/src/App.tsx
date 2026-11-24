@@ -11,6 +11,11 @@ import ErrorBoundary from './components/ErrorBoundary';
 import SkipLink from './components/SkipLink';
 import ResidentPortal from './pages/ResidentPortal';
 import Login from './pages/Login';
+import { loadRegionalRole, rememberedRegionalRole, useRegionalRole } from './hooks/useRegionalRole';
+
+// Asked before the first render so the answer is usually in by the time a
+// route needs it. See hooks/useRegionalRole.ts.
+void loadRegionalRole();
 
 // Helper to automatically recover when a deployment updates build chunk hashes
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -140,11 +145,27 @@ function ScrollToTop() {
     return null;
 }
 
+/**
+ * `/`: the resident portal, except on a regional console (REGIONAL_ROLE=host),
+ * which has none and sends people to sign in or to the admin console.
+ *
+ * Until the role is known the portal renders as always, so a standalone
+ * instance pays nothing; a browser that last saw a console waits instead.
+ */
+function RootRoute() {
+    const role = useRegionalRole();
+    const { isAuthenticated, isLoading } = useAuth();
+    const isHost = role === 'host' || (role === null && rememberedRegionalRole() === 'host');
+    if (!isHost) return <ResidentPortal />;
+    if (role === null || isLoading) return <RouteFallback />;
+    return <Navigate to={isAuthenticated ? '/admin' : '/login'} replace />;
+}
+
 function AppRoutes() {
     return (
         <Suspense fallback={<RouteFallback />}>
         <Routes>
-            <Route path="/" element={<ResidentPortal />} />
+            <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={<Login />} />
             <Route
                 path="/staff"

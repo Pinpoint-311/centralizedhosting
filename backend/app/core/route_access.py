@@ -19,6 +19,7 @@ RESEARCHER = "researcher"  # researcher or admin
 SIGNED_IN = "signed-in"  # any active account
 ORCHESTRATOR = "orchestrator-token"
 UPDATER = "updater-token"
+FRONT_DOOR = "front-door-token"
 PUBLIC = "public"
 
 DESCRIPTIONS = {
@@ -30,6 +31,8 @@ DESCRIPTIONS = {
     UPDATER: ("Host updater token only (Authorization: Bearer, hashed at rest, constant-time compare). "
               "Internal: Caddy answers 404 for /api/internal/* and the backend refuses proxied requests; "
               "the updater calls the backend's loopback port. 404 in managed mode."),
+    FRONT_DOOR: ("Regional front door token only (Authorization: Bearer, hashed at rest, constant-time compare). "
+                 "Regional console only (404 elsewhere); refused when the request came through a reverse proxy."),
     PUBLIC: "Public, no authentication.",
 }
 
@@ -89,6 +92,8 @@ def route_access(route) -> str:
         return ORCHESTRATOR
     if "require_updater_token" in deps:
         return UPDATER
+    if "require_hub_token" in deps:
+        return FRONT_DOOR
     return PUBLIC
 
 

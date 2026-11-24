@@ -182,6 +182,10 @@ Environment:
 | `FORWARDED_ALLOW_IPS` | Docker/private ranges | uvicorn `--forwarded-allow-ips` |
 | `PORT` | `8080` | |
 | `HUB_LOG_LEVEL` | `INFO` | |
+| `HUB_CONSOLE_URL` | — | regional console; with `HUB_CONSOLE_TOKEN`, settings and keys come from its `/api/regional/hub-config` and `HUB_CONFIG` only needs `geodata` (plus optional `proxy_trusted_cidrs`, `strings`, `frontdoor.logo_path`) |
+| `HUB_CONSOLE_TOKEN` | — | the hub token issued in the console |
+| `HUB_CONSOLE_POLL_SECONDS` | `60` | how often to check for a new revision; `0` = only at start |
+| `HUB_CONSOLE_CACHE` | `/data/console-config.json` | last good answer (mode 0600: holds keys), used when the console is down at start |
 
 Each member needs an Open311 API key created in its Pinpoint admin
 (Open311 settings) and its partner sharing switched on for the county view.

@@ -155,7 +155,9 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     previews = BoundedCache(size=150, ttl=55 * 60)
     # request id -> member, learnt from the merged public list.
     owners: "OrderedDict[str, str]" = OrderedDict()
-    seals = {mid: _image_file(m.seal_path) for mid, m in cfg.members.items()}
+    # A seal file named in the config, or one fetched from the regional console (bytes).
+    seals = {mid: getattr(hub, "seal_images", {}).get(mid) or _image_file(m.seal_path)
+             for mid, m in cfg.members.items()}
     hub.heavy_slots = asyncio.Semaphore(HEAVY_SLOTS)
     logo = _image_file(cfg.frontdoor.logo_path)
 
@@ -195,6 +197,8 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         hit = seals.get(mid)
         if not hit:
             return detail(404, "Not found.")
+        if isinstance(hit[0], bytes):
+            return Response(hit[0], media_type=hit[1], headers={"Cache-Control": "public, max-age=86400"})
         return FileResponse(hit[0], media_type=hit[1], headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/brand/logo", include_in_schema=False)

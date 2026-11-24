@@ -87,6 +87,10 @@ class Member(_Strict):
     # A seal or logo for the "this falls within" card: a PNG, JPEG or WebP
     # file, relative to the config file. Served by the hub at /brand/seal/<id>.
     seal_path: Optional[str] = None
+    # The same from the regional console: an http(s) URL or a path on the
+    # console (/api/uploads/...). The hub fetches it once and serves it at the
+    # same /brand/seal/<id> (see console_source).
+    seal_url: Optional[str] = None
 
     @field_validator("base_url", "public_url")
     @classmethod
@@ -274,8 +278,12 @@ def load_config(path: Optional[str] = None) -> HubConfig:
     p = Path(path)
     data = json.loads(p.read_text(encoding="utf-8"))
     cfg = HubConfig.model_validate(data)
-    base = p.resolve().parent
-    # Relative geodata paths are relative to the config file.
+    resolve_paths(cfg, p.resolve().parent)
+    return cfg
+
+
+def resolve_paths(cfg: HubConfig, base: Path) -> None:
+    """Relative file paths (geodata, seals, logo) are relative to the config file."""
     for attr in ("municipalities_path", "roads_path"):
         value = getattr(cfg.geodata, attr)
         if value and not os.path.isabs(value):
@@ -285,7 +293,6 @@ def load_config(path: Optional[str] = None) -> HubConfig:
             m.seal_path = str(base / m.seal_path)
     if cfg.frontdoor.logo_path and not os.path.isabs(cfg.frontdoor.logo_path):
         cfg.frontdoor.logo_path = str(base / cfg.frontdoor.logo_path)
-    return cfg
 
 
 def read_api_keys(cfg: HubConfig, environ=None) -> Dict[str, Optional[str]]:

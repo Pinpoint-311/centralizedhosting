@@ -55,6 +55,7 @@ import {
     MapPinOff,
     UserSearch,
     ChevronRight,
+    FileText,
 } from 'lucide-react';
 import { Button, Modal, Input, Select, Badge, AccordionSection, Chip, RoleChip, StatusBadge, Checkbox } from '../components/ui';
 import { humanize } from '../utils/humanize';
@@ -87,6 +88,10 @@ import VersionSwitcher from '../components/VersionSwitcher';
 import RetentionPolicyEditor from '../components/RetentionPolicyEditor';
 import StayInformedHost from '../components/StayInformed';
 import BrandingSettings, { type BrandingForm } from '../components/BrandingSettings';
+import RegionalMembers from '../components/regional/RegionalMembers';
+import RegionalAgreements from '../components/regional/RegionalAgreements';
+import RegionalFrontDoor from '../components/regional/RegionalFrontDoor';
+import { useRegionalRole } from '../hooks/useRegionalRole';
 
 // Options that belong to a feature module: an inset panel under the module's
 // title (past its 44px icon and 16px gap), with a coloured edge, so it reads as
@@ -114,13 +119,15 @@ export function formatSlaTarget(hours: number): string {
 // Icon library for service categories
 // Category icons come from the shared municipal set in components/categoryIcons.ts.
 
-type Tab = 'branding' | 'users' | 'departments' | 'services' | 'integration' | 'system' | 'health' | 'compliance';
+type Tab = 'branding' | 'users' | 'departments' | 'services' | 'integration' | 'system' | 'health' | 'compliance'
+    | 'members' | 'agreements' | 'frontdoor';
 const TABS: readonly Tab[] = ['branding', 'users', 'departments', 'services', 'integration', 'system', 'health', 'compliance'];
+/** The regional console (REGIONAL_ROLE=host) shows these and nothing else. */
+const HOST_TABS: readonly Tab[] = ['members', 'agreements', 'frontdoor', 'users', 'branding', 'health'];
 
-/** The section a link asked for (`/admin#compliance`, the `/setup` redirect), else Branding. */
-function tabFromHash(): Tab {
-    const hash = typeof window !== 'undefined' ? window.location.hash.slice(1) : '';
-    return (TABS as readonly string[]).includes(hash) ? (hash as Tab) : 'branding';
+/** The section a link asked for (`/admin#compliance`, the `/setup` redirect), else the first one. */
+function tabFromHash(tabs: readonly Tab[] = TABS, hash: string = typeof window !== 'undefined' ? window.location.hash.slice(1) : ''): Tab {
+    return (tabs as readonly string[]).includes(hash) ? (hash as Tab) : tabs[0];
 }
 
 // Sidebar accordion components
@@ -651,10 +658,25 @@ export default function AdminConsole() {
     const dialog = useDialog();
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    const [currentTab, setCurrentTab] = useState<Tab>(tabFromHash);
+    const isHost = useRegionalRole() === 'host';
+    const [currentTab, setCurrentTab] = useState<Tab>(() => tabFromHash(isHost ? HOST_TABS : TABS));
     // The hash as the page was opened, before the tab effect below writes
     // `#branding` over an empty one.
     const arrivalHash = useRef(typeof window !== 'undefined' ? window.location.hash.slice(1) : '');
+    /* On a regional console only the host tabs exist. When the role arrives
+     * after the first render, start again from the link the page was opened
+     * with; after that, any tab the console does not have (the setup-guide
+     * redirect below asks for one) falls back to the first host tab. */
+    const hostApplied = useRef(isHost);
+    useEffect(() => {
+        if (!isHost) return;
+        if (!hostApplied.current) {
+            hostApplied.current = true;
+            setCurrentTab(tabFromHash(HOST_TABS, arrivalHash.current));
+        } else if (!HOST_TABS.includes(currentTab)) {
+            setCurrentTab(HOST_TABS[0]);
+        }
+    }, [isHost, currentTab]);
     const [isLoading, setIsLoading] = useState(false);
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -697,6 +719,9 @@ export default function AdminConsole() {
             system: 'System Settings',
             health: 'System Health',
             compliance: 'Compliance',
+            members: 'Members',
+            agreements: 'Agreements',
+            frontdoor: 'Front door',
         };
         updateTitle(tabTitles[currentTab]);
         scrollToTop('instant');
@@ -1692,7 +1717,7 @@ export default function AdminConsole() {
                         <div className="flex items-center justify-between">
                             <button
                                 onClick={() => {
-                                    setCurrentTab('branding');
+                                    setCurrentTab(isHost ? HOST_TABS[0] : 'branding');
                                     window.location.hash = '';
                                 }}
                                 className="flex items-center gap-3 hover:opacity-80 transition-opacity cursor-pointer"
@@ -1720,6 +1745,61 @@ export default function AdminConsole() {
 
                     {/* Menu - Grouped Accordion Navigation */}
                     <nav className="flex-1 p-4 space-y-3 overflow-y-auto" aria-label="Admin configuration">
+                        {isHost ? (
+                            <>
+                                <SidebarGroup
+                                    title="Region"
+                                    icon={Globe}
+                                    isActive={currentTab === 'members' || currentTab === 'agreements' || currentTab === 'frontdoor'}
+                                    defaultOpen
+                                >
+                                    <SidebarItem
+                                        icon={Building2}
+                                        label="Members"
+                                        isActive={currentTab === 'members'}
+                                        onClick={() => { setCurrentTab('members'); setSidebarOpen(false); }}
+                                    />
+                                    <SidebarItem
+                                        icon={FileText}
+                                        label="Agreements"
+                                        isActive={currentTab === 'agreements'}
+                                        onClick={() => { setCurrentTab('agreements'); setSidebarOpen(false); }}
+                                    />
+                                    <SidebarItem
+                                        icon={Globe}
+                                        label="Front door"
+                                        isActive={currentTab === 'frontdoor'}
+                                        onClick={() => { setCurrentTab('frontdoor'); setSidebarOpen(false); }}
+                                    />
+                                </SidebarGroup>
+                                <SidebarGroup
+                                    title="Console"
+                                    icon={Settings}
+                                    isActive={currentTab === 'users' || currentTab === 'branding' || currentTab === 'health'}
+                                    defaultOpen
+                                >
+                                    <SidebarItem
+                                        icon={Users}
+                                        label="Users"
+                                        isActive={currentTab === 'users'}
+                                        onClick={() => { setCurrentTab('users'); setSidebarOpen(false); }}
+                                    />
+                                    <SidebarItem
+                                        icon={Palette}
+                                        label="Branding"
+                                        isActive={currentTab === 'branding'}
+                                        onClick={() => { setCurrentTab('branding'); setSidebarOpen(false); }}
+                                    />
+                                    <SidebarItem
+                                        icon={BarChart3}
+                                        label="Health"
+                                        isActive={currentTab === 'health'}
+                                        onClick={() => { setCurrentTab('health'); setSidebarOpen(false); }}
+                                    />
+                                </SidebarGroup>
+                            </>
+                        ) : (
+                        <>
                         {/* Branding & Setup Group */}
                         <SidebarGroup
                             title="Branding & Setup"
@@ -1795,6 +1875,9 @@ export default function AdminConsole() {
                             />
                         </SidebarGroup>
 
+                        </>
+                        )}
+
                         {/* System Actions */}
                         <div className="pt-4 border-t border-white/10">
                             <p className="text-xs font-medium text-white/40 uppercase tracking-wider px-3 mb-3">
@@ -1804,6 +1887,8 @@ export default function AdminConsole() {
                                 <VersionSwitcher />
                             </div>
 
+                            {/* A regional console has no staff queue. */}
+                            {!isHost && (
                             <Button
                                 variant="primary"
                                 size="sm"
@@ -1812,6 +1897,7 @@ export default function AdminConsole() {
                             >
                                 Staff Dashboard →
                             </Button>
+                            )}
                         </div>
                     </nav>
 
@@ -1910,6 +1996,11 @@ export default function AdminConsole() {
                                 </motion.div>
                             )}
                         </AnimatePresence>
+
+                        {/* Regional console tabs (host role only) */}
+                        {isHost && currentTab === 'members' && <RegionalMembers />}
+                        {isHost && currentTab === 'agreements' && <RegionalAgreements />}
+                        {isHost && currentTab === 'frontdoor' && <RegionalFrontDoor />}
 
                         {/* Branding Tab */}
                         {currentTab === 'branding' && (

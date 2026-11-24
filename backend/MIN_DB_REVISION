@@ -17,7 +17,11 @@
 # expand case. Get it wrong in the safe direction: naming a NEWER revision only
 # blocks a rollout, while naming an older one lets a broken build reach towns.
 #
-# Head is e2a4c6e8f0b3 (release_type) -- nullable columns on updater_releases
+# Head is f7c9e1a3b5d8 (regional_console) -- four new tables used only by the
+# regional console (REGIONAL_ROLE=host). Nothing existing changes. Expand: the
+# floor is its parent, e2a4c6e8f0b3.
+#
+# Before that, head was e2a4c6e8f0b3 (release_type) -- nullable columns on updater_releases
 # and updater_settings. Expand: the code that reads them asks
 # app/db/schema_features first. The floor is its parent, d1f3a5b7c9e2.
 #
@@ -95,4 +99,4 @@
 # contract migrations (retire_hard_delete, drop_dead_documents_pushed_flag, the
 # NOT NULL on retention state) that this build genuinely cannot start against --
 # so the declared floor was claiming compatibility the image does not have.
-d1f3a5b7c9e2
+e2a4c6e8f0b3

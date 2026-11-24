@@ -11,7 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import quote
 
 import httpx
@@ -478,7 +478,8 @@ def _local(request: Request) -> bool:
 def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Optional[str]]] = None,
                db_path: Optional[str] = None, transport: Optional[httpx.AsyncBaseTransport] = None,
                geocode_transport: Optional[httpx.AsyncBaseTransport] = None,
-               geo: Optional[GeoIndex] = None, web_dir: Optional[Path] = None) -> FastAPI:
+               geo: Optional[GeoIndex] = None, web_dir: Optional[Path] = None,
+               seals: Optional[Dict[str, Tuple[bytes, str]]] = None) -> FastAPI:
     setup_logging()
     web_dir = Path(web_dir or WEB_DIR)
     index_file = web_dir / "index.html"
@@ -490,6 +491,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
     hashes = portal_api.inline_script_hashes(index_file.read_text(encoding="utf-8")) if index_file.is_file() else []
     hub = Hub(cfg, keys, db_path, transport=transport, geocode_transport=geocode_transport, geo=geo,
               script_hashes=hashes)
+    hub.seal_images = seals or {}
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -844,10 +846,42 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
     return app
 
 
-def _factory() -> FastAPI:  # uvicorn app.main:app
-    return create_app()
+def create_console_app(*, url: Optional[str] = None, token: Optional[str] = None,
+                       local_path: Optional[str] = None, cache_path: Optional[str] = None,
+                       poll_seconds: Optional[float] = None,
+                       console_transport: Optional[httpx.BaseTransport] = None, **kw):
+    """The hub with its settings from the regional console (see console_source).
+    Keyword arguments other than the console's own go to create_app."""
+    from .console_source import ConsoleApp, ConsoleSource
+
+    setup_logging()
+    source = ConsoleSource(
+        url or os.environ["HUB_CONSOLE_URL"], token or os.environ["HUB_CONSOLE_TOKEN"],
+        cache_path=cache_path or os.environ.get("HUB_CONSOLE_CACHE") or "/data/console-config.json",
+        local_path=local_path or os.environ.get("HUB_CONFIG"), transport=console_transport)
+    if poll_seconds is None:
+        poll_seconds = float(os.environ.get("HUB_CONSOLE_POLL_SECONDS") or 60)
+
+    def build(snap, old):
+        # Geodata is local and never changes with a revision: reuse it, and
+        # keep the rate-limit windows so a revision is not a free reset.
+        a = create_app(snap.cfg, keys=snap.keys, seals=snap.seals,
+                       geo=old.hub.geo if old else kw.get("geo"), **{k: v for k, v in kw.items() if k != "geo"})
+        if old:
+            a.state.hub.limiter = old.hub.limiter
+        return a
+
+    return ConsoleApp(source, build, poll_seconds=poll_seconds)
+
+
+def _console_configured() -> bool:
+    return bool(os.environ.get("HUB_CONSOLE_URL") and os.environ.get("HUB_CONSOLE_TOKEN"))
+
+
+def _factory():  # uvicorn app.main:app
+    return create_console_app() if _console_configured() else create_app()
 
 
 app = None
-if os.environ.get("HUB_CONFIG"):
+if os.environ.get("HUB_CONFIG") or _console_configured():
     app = _factory()

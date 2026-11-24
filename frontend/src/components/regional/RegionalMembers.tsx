@@ -1,0 +1,469 @@
+import React, { useCallback, useEffect, useId, useState } from 'react';
+import { Plus, Pencil, Trash2, Activity, KeyRound } from 'lucide-react';
+
+import { api } from '../../services/api';
+import type { RegionalMember, RegionalMemberCheck, RegionalMemberInput, RegionalMemberKind } from '../../types';
+import { Button, Modal, Input, Select, Chip, Checkbox } from '../ui';
+import { useDialog } from '../DialogProvider';
+import { ImageUploadField } from '../BrandingSettings';
+import {
+    TabHeader, Panel, ErrorNote, Loading, Empty, ROW_ICON_BUTTON, ROW_DANGER_BUTTON,
+    errorText, listToText, textToList,
+} from './shared';
+
+/**
+ * Regional console > Members: the places the front door knows about.
+ * Fields per kind follow docs/design/regional-console.md.
+ */
+
+const KINDS: { kind: RegionalMemberKind; group: string; label: string }[] = [
+    { kind: 'member', group: 'Members', label: 'Member' },
+    { kind: 'non_member', group: 'Non-participating', label: 'Non-participating' },
+    { kind: 'agency', group: 'Other agencies', label: 'Agency' },
+];
+const kindLabel = (k: RegionalMemberKind) => KINDS.find(x => x.kind === k)?.label ?? k;
+
+const SLUG = /^[a-z0-9][a-z0-9_-]{0,40}$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+const DEFAULT_COLOR = '#6366f1';
+
+interface Form {
+    kind: RegionalMemberKind;
+    slug: string;
+    display_name: string;
+    municipality: string;
+    is_host_agency: boolean;
+    base_url: string;
+    public_url: string;
+    color: string;
+    phone: string;
+    email: string;
+    website: string;
+    note: string;
+    tool_name: string;
+    tool_url: string;
+    aliases: string;
+    road_categories: string;
+    seal_url: string;
+    sort_order: string;
+}
+
+const EMPTY: Form = {
+    kind: 'member', slug: '', display_name: '', municipality: '', is_host_agency: false,
+    base_url: '', public_url: '', color: DEFAULT_COLOR, phone: '', email: '', website: '', note: '',
+    tool_name: '', tool_url: '', aliases: '', road_categories: '', seal_url: '', sort_order: '0',
+};
+
+function toForm(m: RegionalMember): Form {
+    return {
+        kind: m.kind, slug: m.slug, display_name: m.display_name, municipality: m.municipality || '',
+        is_host_agency: m.is_host_agency, base_url: m.base_url || '', public_url: m.public_url || '',
+        color: m.color || DEFAULT_COLOR, phone: m.phone || '', email: m.email || '', website: m.website || '',
+        note: m.note || '', tool_name: m.tool_name || '', tool_url: m.tool_url || '', aliases: listToText(m.aliases), road_categories: listToText(m.road_categories),
+        seal_url: m.seal_url || '', sort_order: String(m.sort_order ?? 0),
+    };
+}
+
+/** Only the fields that belong to the kind; empty text is sent as null. */
+function toBody(f: Form): RegionalMemberInput {
+    const t = (s: string) => s.trim() || null;
+    const body: RegionalMemberInput = {
+        kind: f.kind,
+        slug: f.slug.trim(),
+        display_name: f.display_name.trim(),
+        color: f.color.trim() || DEFAULT_COLOR,
+        phone: t(f.phone),
+        sort_order: Number.parseInt(f.sort_order, 10) || 0,
+    };
+    if (f.kind === 'member') {
+        Object.assign(body, {
+            municipality: t(f.municipality), is_host_agency: f.is_host_agency,
+            base_url: t(f.base_url), public_url: t(f.public_url),
+            aliases: textToList(f.aliases), road_categories: textToList(f.road_categories),
+            seal_url: t(f.seal_url),
+        });
+    } else if (f.kind === 'non_member') {
+        Object.assign(body, { municipality: t(f.municipality), email: t(f.email), website: t(f.website), note: t(f.note),
+            tool_name: t(f.tool_name), tool_url: t(f.tool_url) });
+    } else {
+        Object.assign(body, { website: t(f.website), note: t(f.note) });
+    }
+    return body;
+}
+
+function CheckResult({ result }: { result: RegionalMemberCheck }) {
+    return (
+        <div className="flex flex-wrap gap-1" role="status" aria-label="Check result">
+            <Chip tone={result.reachable ? 'success' : 'danger'}>{result.reachable ? 'Reachable' : 'Unreachable'}</Chip>
+            {result.version && <Chip tone="neutral" mono>{result.version}</Chip>}
+            <Chip tone={result.key === 'ok' ? 'success' : result.key === 'invalid' ? 'danger' : 'warning'}>
+                {`Key ${result.key}`}
+            </Chip>
+            {result.sharing !== null && result.sharing !== undefined && (
+                <Chip tone={result.sharing ? 'success' : 'warning'}>{result.sharing ? 'Sharing on' : 'Sharing off'}</Chip>
+            )}
+        </div>
+    );
+}
+
+export default function RegionalMembers() {
+    const dialog = useDialog();
+    const groupId = useId();
+    const [members, setMembers] = useState<RegionalMember[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [checks, setChecks] = useState<Record<number, RegionalMemberCheck>>({});
+    const [checking, setChecking] = useState<number | null>(null);
+
+    const [editing, setEditing] = useState<RegionalMember | null>(null);
+    const [open, setOpen] = useState(false);
+    const [form, setForm] = useState<Form>(EMPTY);
+    const [formError, setFormError] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [keyText, setKeyText] = useState('');
+    const [keyBusy, setKeyBusy] = useState(false);
+
+    const load = useCallback(async () => {
+        setError(null);
+        try {
+            const list = await api.getRegionalMembers();
+            setMembers(Array.isArray(list) ? list : []);
+        } catch (err) {
+            setError(errorText(err, 'Could not load members'));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { load(); }, [load]);
+
+    const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm(p => ({ ...p, [key]: value }));
+
+    const openAdd = () => {
+        setEditing(null);
+        setForm(EMPTY);
+        setKeyText('');
+        setFormError(null);
+        setOpen(true);
+    };
+    const openEdit = (m: RegionalMember) => {
+        setEditing(m);
+        setForm(toForm(m));
+        setKeyText('');
+        setFormError(null);
+        setOpen(true);
+    };
+    const close = () => { setOpen(false); setKeyText(''); };
+
+    const replace = (m: RegionalMember) => {
+        setMembers(prev => prev.some(x => x.id === m.id) ? prev.map(x => (x.id === m.id ? m : x)) : [...prev, m]);
+        setEditing(cur => (cur && cur.id === m.id ? m : cur));
+    };
+
+    const slugError = form.slug && !SLUG.test(form.slug.trim()) ? 'Lowercase letters, digits, - or _' : undefined;
+    const colorError = form.color && !COLOR.test(form.color.trim()) ? 'Use #rrggbb' : undefined;
+
+    const save = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!form.display_name.trim() || !form.slug.trim() || slugError || colorError) return;
+        setSaving(true);
+        setFormError(null);
+        try {
+            const body = toBody(form);
+            let saved = editing
+                ? await api.updateRegionalMember(editing.id, body)
+                : await api.createRegionalMember(body);
+            // A key typed while adding is stored once the member exists.
+            if (form.kind === 'member' && keyText.trim()) {
+                saved = await api.setRegionalMemberKey(saved.id, keyText.trim());
+            }
+            replace(saved);
+            setOpen(false);
+            setKeyText('');
+        } catch (err) {
+            setFormError(errorText(err, 'Could not save'));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const saveKey = async () => {
+        if (!editing || !keyText.trim()) return;
+        setKeyBusy(true);
+        setFormError(null);
+        try {
+            replace(await api.setRegionalMemberKey(editing.id, keyText.trim()));
+            setKeyText('');
+        } catch (err) {
+            setFormError(errorText(err, 'Could not store the key'));
+        } finally {
+            setKeyBusy(false);
+        }
+    };
+
+    const removeKey = async () => {
+        if (!editing) return;
+        const ok = await dialog.confirm({
+            title: 'Remove key',
+            message: `Remove the front door key for ${editing.display_name}?`,
+            variant: 'danger',
+            confirmText: 'Remove',
+        });
+        if (!ok) return;
+        setKeyBusy(true);
+        setFormError(null);
+        try {
+            const updated = await api.deleteRegionalMemberKey(editing.id);
+            replace(updated && typeof updated === 'object' ? updated : { ...editing, has_api_key: false });
+        } catch (err) {
+            setFormError(errorText(err, 'Could not remove the key'));
+        } finally {
+            setKeyBusy(false);
+        }
+    };
+
+    const remove = async (m: RegionalMember) => {
+        const ok = await dialog.confirm({
+            title: 'Delete member',
+            message: `Delete ${m.display_name}? Its agreements are deleted too.`,
+            variant: 'danger',
+            confirmText: 'Delete',
+        });
+        if (!ok) return;
+        setError(null);
+        try {
+            await api.deleteRegionalMember(m.id);
+            setMembers(prev => prev.filter(x => x.id !== m.id));
+        } catch (err) {
+            setError(errorText(err, 'Could not delete'));
+        }
+    };
+
+    const check = async (m: RegionalMember) => {
+        setChecking(m.id);
+        setError(null);
+        try {
+            const result = await api.checkRegionalMember(m.id);
+            setChecks(prev => ({ ...prev, [m.id]: result }));
+        } catch (err) {
+            setError(errorText(err, 'Check failed'));
+        } finally {
+            setChecking(null);
+        }
+    };
+
+    const sorted = [...members].sort((a, b) => (a.sort_order - b.sort_order) || a.display_name.localeCompare(b.display_name));
+
+    return (
+        <div className="space-y-6">
+            <TabHeader
+                title="Members"
+                action={
+                    <Button
+                        leftIcon={<Plus className="w-4 h-4" />}
+                        onClick={openAdd}
+                        className="w-full sm:w-auto bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500 shadow-lg shadow-primary-500/25"
+                    >
+                        Add member
+                    </Button>
+                }
+            />
+
+            <ErrorNote message={error} />
+
+            {loading ? (
+                <Panel><Loading label="Loading members…" /></Panel>
+            ) : (
+                KINDS.map(({ kind, group }) => {
+                    const rows = sorted.filter(m => m.kind === kind);
+                    const headingId = `${groupId}-${kind}`;
+                    return (
+                        <Panel key={kind} title={group} labelledBy={headingId}>
+                            {rows.length === 0 ? (
+                                <Empty label="None yet." />
+                            ) : (
+                                <ul className="divide-y divide-white/5" aria-labelledby={headingId}>
+                                    {rows.map(m => (
+                                        <li key={m.id} className="px-4 md:px-6 py-4 hover:bg-white/[0.03] transition-all duration-200">
+                                            <div className="flex flex-col md:flex-row md:items-center gap-3">
+                                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                                    <span
+                                                        className="w-4 h-4 shrink-0 rounded-full ring-1 ring-white/20"
+                                                        style={{ backgroundColor: COLOR.test(m.color) ? m.color : DEFAULT_COLOR }}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <p className="font-semibold text-white truncate">{m.display_name}</p>
+                                                        <p className="text-xs text-white/40 font-mono truncate">{m.slug}</p>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <Chip tone="accent">{kindLabel(m.kind)}</Chip>
+                                                    {m.is_host_agency && <Chip tone="info">Host</Chip>}
+                                                    {m.kind === 'member' && (
+                                                        m.has_api_key
+                                                            ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
+                                                            : <Chip tone="warning" icon={KeyRound}>No key</Chip>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    {m.kind === 'member' && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            leftIcon={<Activity className="w-4 h-4" />}
+                                                            onClick={() => check(m)}
+                                                            isLoading={checking === m.id}
+                                                            aria-label={`Check ${m.display_name}`}
+                                                        >
+                                                            Check
+                                                        </Button>
+                                                    )}
+                                                    <button type="button" onClick={() => openEdit(m)} className={ROW_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
+                                                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                                                    </button>
+                                                    <button type="button" onClick={() => remove(m)} className={ROW_DANGER_BUTTON} aria-label={`Delete ${m.display_name}`} title="Delete">
+                                                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            {checks[m.id] && (
+                                                <div className="mt-3 md:pl-7">
+                                                    <CheckResult result={checks[m.id]} />
+                                                </div>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </Panel>
+                    );
+                })
+            )}
+
+            <Modal isOpen={open} onClose={close} title={editing ? `Edit ${editing.display_name}` : 'Add member'} size="lg">
+                <form onSubmit={save} className="space-y-4" noValidate>
+                    <ErrorNote message={formError} />
+                    <Select
+                        label="Kind"
+                        value={form.kind}
+                        onChange={e => set('kind', e.target.value as RegionalMemberKind)}
+                        options={KINDS.map(k => ({ value: k.kind, label: k.label }))}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Input label="Name" value={form.display_name} onChange={e => set('display_name', e.target.value)} required maxLength={200} />
+                        <Input
+                            label="ID"
+                            value={form.slug}
+                            onChange={e => set('slug', e.target.value)}
+                            required
+                            maxLength={41}
+                            error={slugError}
+                            className="font-mono"
+                            autoComplete="off"
+                        />
+                    </div>
+                    {form.kind !== 'agency' && (
+                        <Input label="Name in boundary data" value={form.municipality} onChange={e => set('municipality', e.target.value)} maxLength={200} />
+                    )}
+                    {form.kind === 'member' && (
+                        <>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Input label="Internal address" type="url" value={form.base_url} onChange={e => set('base_url', e.target.value)} placeholder="https://" />
+                                <Input label="Resident portal" type="url" value={form.public_url} onChange={e => set('public_url', e.target.value)} placeholder="https://" />
+                            </div>
+                            <label className="flex items-center gap-2.5 text-sm text-white/80 cursor-pointer">
+                                <Checkbox checked={form.is_host_agency} onChange={e => set('is_host_agency', e.target.checked)} />
+                                Host agency
+                            </label>
+                        </>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-start">
+                        <Input
+                            label="Colour"
+                            value={form.color}
+                            onChange={e => set('color', e.target.value)}
+                            error={colorError}
+                            className="font-mono"
+                            maxLength={7}
+                        />
+                        <span
+                            className="hidden sm:block mt-9 w-8 h-8 rounded-lg ring-1 ring-white/20"
+                            style={{ backgroundColor: COLOR.test(form.color.trim()) ? form.color.trim() : DEFAULT_COLOR }}
+                            aria-hidden="true"
+                        />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Input label="Phone" type="tel" value={form.phone} onChange={e => set('phone', e.target.value)} maxLength={50} />
+                        {form.kind === 'non_member' && (
+                            <Input label="Email" type="email" value={form.email} onChange={e => set('email', e.target.value)} maxLength={255} />
+                        )}
+                        {form.kind !== 'member' && (
+                            <Input label="Website" type="url" value={form.website} onChange={e => set('website', e.target.value)} placeholder="https://" />
+                        )}
+                    </div>
+                    {form.kind === 'non_member' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <Input label="Reporting tool" value={form.tool_name} onChange={e => set('tool_name', e.target.value)} maxLength={200} />
+                            <Input label="Reporting tool link" type="url" value={form.tool_url} onChange={e => set('tool_url', e.target.value)} placeholder="https://" />
+                        </div>
+                    )}
+                    {form.kind !== 'member' && (
+                        <Input label="Note" value={form.note} onChange={e => set('note', e.target.value)} maxLength={500} />
+                    )}
+                    {form.kind === 'member' && (
+                        <>
+                            <Input label="Other names" value={form.aliases} onChange={e => set('aliases', e.target.value)} helperText="Comma-separated" />
+                            <Input label="Road categories" value={form.road_categories} onChange={e => set('road_categories', e.target.value)} helperText="Comma-separated codes" className="font-mono" />
+                            <ImageUploadField
+                                label="Seal"
+                                value={form.seal_url}
+                                accept="image/*"
+                                helperText="PNG, JPG or SVG"
+                                thumbClassName="h-10 w-10 rounded"
+                                onUploaded={url => set('seal_url', url)}
+                                onRemove={() => set('seal_url', '')}
+                            />
+                        </>
+                    )}
+                    <Input label="Order" type="number" value={form.sort_order} onChange={e => set('sort_order', e.target.value)} />
+
+                    {form.kind === 'member' && (
+                        <div className="rounded-lg bg-white/5 border border-white/10 p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                                <p className="text-sm font-medium text-white">Front door key</p>
+                                {editing?.has_api_key && <Chip tone="success" icon={KeyRound}>Key stored</Chip>}
+                            </div>
+                            <Input
+                                label="Front door key"
+                                type="password"
+                                autoComplete="new-password"
+                                value={keyText}
+                                onChange={e => setKeyText(e.target.value)}
+                            />
+                            {editing && (
+                                <div className="flex flex-wrap gap-2">
+                                    <Button variant="secondary" size="sm" onClick={saveKey} disabled={!keyText.trim()} isLoading={keyBusy}>
+                                        Save key
+                                    </Button>
+                                    {editing.has_api_key && (
+                                        <Button variant="ghost" size="sm" onClick={removeKey} disabled={keyBusy}>
+                                            Remove key
+                                        </Button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="flex justify-end gap-3 pt-4">
+                        <Button variant="ghost" onClick={close}>Cancel</Button>
+                        <Button type="submit" isLoading={saving} disabled={!form.display_name.trim() || !form.slug.trim() || !!slugError || !!colorError}>
+                            {editing ? 'Save' : 'Add member'}
+                        </Button>
+                    </div>
+                </form>
+            </Modal>
+        </div>
+    );
+}

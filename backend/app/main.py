@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, Response
@@ -584,12 +584,22 @@ app.add_middleware(
 )
 
 # Include routers
+def _not_regional_host() -> None:
+    """The regional console (REGIONAL_ROLE=host) takes no reports: its Open311
+    interface answers 404, like any route that does not exist."""
+    from app.core.config import get_settings as _get_settings
+
+    if _get_settings().regional_role == "host":
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(users.router, prefix="/api/users", tags=["Users"])
 app.include_router(departments.router, prefix="/api/departments", tags=["Departments"])
 app.include_router(services.router, prefix="/api/services", tags=["Services"])
 app.include_router(system.router, prefix="/api/system", tags=["System"])
-app.include_router(open311.router, prefix="/api/open311/v2", tags=["Open311"])
+app.include_router(open311.router, prefix="/api/open311/v2", tags=["Open311"],
+                   dependencies=[Depends(_not_regional_host)])
 app.include_router(gis.router, prefix="/api/gis", tags=["GIS"])
 app.include_router(roads.router, prefix="/api", tags=["Roads"])
 app.include_router(map_layers.router, prefix="/api/map-layers", tags=["Map Layers"])
@@ -628,6 +638,8 @@ app.include_router(resident_history.router, prefix="/api/resident-history", tags
 # templates hold resource definitions and no secret -- see the module docstring
 # and backend/tests/test_deploy_templates.py.
 app.include_router(deploy_templates.router, prefix="/api/deploy-templates", tags=["Deployment Templates"])
+from app.api import regional as _regional  # noqa: E402
+app.include_router(_regional.router, prefix="/api/regional", tags=["Regional console"])
 
 # Mount uploads directory for serving uploaded files
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/project/uploads")

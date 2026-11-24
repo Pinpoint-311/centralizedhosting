@@ -135,6 +135,9 @@ async def get_deployment_config(db: AsyncSession = Depends(get_db)):
 
     return {
         "managed_mode": app_settings.managed_mode,
+        # standalone | member | host (docs/design/regional-console.md). The
+        # console UI shows its own tabs and no resident portal when "host".
+        "regional_role": app_settings.regional_role,
         "app_version": app_settings.app_version,
         "public_origin": await public_origin(db),
         "translation_enabled": translation_enabled,

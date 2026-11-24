@@ -719,3 +719,110 @@ export interface ClientErrorEntry {
     first_seen_at: string | null;
     last_seen_at: string | null;
 }
+
+
+// ============ Regional console (REGIONAL_ROLE=host) ============
+// Shapes from docs/design/regional-console.md.
+
+/** `regional_role` on GET /api/system/config. Absent means standalone. */
+export type RegionalRole = 'standalone' | 'member' | 'host';
+
+export type RegionalMemberKind = 'member' | 'non_member' | 'agency';
+
+export interface RegionalMember {
+    id: number;
+    slug: string;
+    kind: RegionalMemberKind;
+    display_name: string;
+    municipality: string | null;
+    is_host_agency: boolean;
+    base_url: string | null;
+    public_url: string | null;
+    color: string;
+    phone: string | null;
+    email: string | null;
+    website: string | null;
+    note: string | null;
+    /** non_member only: the municipality's own reporting tool. */
+    tool_name?: string | null;
+    tool_url?: string | null;
+    aliases: string[];
+    road_categories: string[];
+    seal_url: string | null;
+    /** Read-only. The key itself is write-only. */
+    has_api_key: boolean;
+    sort_order: number;
+    created_at: string | null;
+    updated_at: string | null;
+}
+
+/** Create/update body: everything but the server-owned fields. */
+export type RegionalMemberInput = Partial<Omit<RegionalMember, 'id' | 'has_api_key' | 'created_at' | 'updated_at'>>;
+
+export interface RegionalMemberCheck {
+    reachable: boolean;
+    version: string | null;
+    key: 'ok' | 'invalid' | 'missing';
+    sharing: boolean | null;
+    checked_at: string | null;
+}
+
+export type RegionalAgreementStatus = 'draft' | 'active' | 'expired' | 'ended';
+
+export interface RegionalAgreement {
+    id: number;
+    member_id: number;
+    title: string;
+    status: RegionalAgreementStatus;
+    signed_on: string | null;
+    renews_on: string | null;
+    notes: string | null;
+    has_document: boolean;
+    document_name: string | null;
+    /** The member's display name, when the server includes it. */
+    member_name?: string | null;
+    updated_by: string | null;
+    updated_at: string | null;
+}
+
+export type RegionalAgreementInput = Partial<Pick<RegionalAgreement,
+    'member_id' | 'title' | 'status' | 'signed_on' | 'renews_on' | 'notes'>>;
+
+export type RegionalMapProvider = 'google' | 'esri' | 'azure' | 'apple';
+
+export interface RegionalSettings {
+    area: {
+        name?: string;
+        short_name?: string;
+        /** [minLng, minLat, maxLng, maxLat] */
+        bbox?: [number, number, number, number] | null;
+        /** [lat, lng] */
+        center?: [number, number] | null;
+        zoom?: number | null;
+        languages?: string[];
+        demo_banner?: string | null;
+    };
+    frontdoor: {
+        enabled: boolean;
+        portal_member: string | null;
+        map_provider: RegionalMapProvider | null;
+        noindex: boolean;
+    };
+    road_owners: Record<string, Record<string, unknown>>;
+    category_aliases: Record<string, string>;
+    overview_days: number;
+}
+
+export interface RegionalHubToken {
+    id: number;
+    label: string | null;
+    token_prefix: string;
+    created_by: string | null;
+    created_at: string | null;
+    last_used_at: string | null;
+    revoked_at: string | null;
+    /** Derived from revoked_at when the server leaves it out. */
+    status?: 'active' | 'revoked';
+    /** Plaintext, only in the create answer, once. */
+    token?: string;
+}

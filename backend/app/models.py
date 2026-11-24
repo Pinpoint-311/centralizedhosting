@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Column, Integer, String, DateTime, ForeignKey, JSON, Float, Text, Boolean, Table, UniqueConstraint, CheckConstraint, Index, event, select
+from sqlalchemy import BigInteger, LargeBinary, Column, Integer, String, DateTime, ForeignKey, JSON, Float, Text, Boolean, Table, UniqueConstraint, CheckConstraint, Index, event, select
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -2008,3 +2008,100 @@ class UpdaterSettings(Base):
     security_emailed = Column(JSON, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     updated_by = Column(String(100), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Regional console (REGIONAL_ROLE=host). See docs/design/regional-console.md.
+# The tables exist on every instance and stay empty unless the role is host,
+# so every install has one schema.
+# ---------------------------------------------------------------------------
+
+
+class RegionalMember(Base):
+    """A place the regional front door knows about: a municipality running
+    Pinpoint (member), one that doesn't take part (non_member, contacts only),
+    or another body that owns roads (agency)."""
+
+    __tablename__ = "regional_members"
+
+    id = Column(Integer, primary_key=True)
+    slug = Column(String(41), nullable=False, unique=True)
+    kind = Column(String(16), nullable=False, default="member")
+    display_name = Column(String(200), nullable=False)
+    municipality = Column(String(200), nullable=True)
+    is_host_agency = Column(Boolean, nullable=False, default=False, server_default=sa_false())
+    base_url = Column(String(500), nullable=True)
+    public_url = Column(String(500), nullable=True)
+    color = Column(String(7), nullable=False, default="#6366f1")
+    phone = Column(String(50), nullable=True)
+    email = Column(String(255), nullable=True)
+    website = Column(String(500), nullable=True)
+    note = Column(String(500), nullable=True)
+    # A non-member's own reporting tool, if it has one (name and link).
+    tool_name = Column(String(200), nullable=True)
+    tool_url = Column(String(500), nullable=True)
+    aliases = Column(JSON, nullable=False, default=list)
+    road_categories = Column(JSON, nullable=False, default=list)
+    seal_url = Column(String(500), nullable=True)
+    # The key this member issued to the front door, encrypted (app.core.encryption).
+    api_key_encrypted = Column(Text, nullable=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('member', 'non_member', 'agency')", name="ck_regional_members_kind"),
+    )
+
+
+class RegionalAgreement(Base):
+    """A data-sharing or hosting agreement with one member. The signed PDF is
+    kept in the database, never in the public uploads folder."""
+
+    __tablename__ = "regional_agreements"
+
+    id = Column(Integer, primary_key=True)
+    member_id = Column(Integer, ForeignKey("regional_members.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    status = Column(String(16), nullable=False, default="draft")
+    signed_on = Column(DateTime(timezone=True), nullable=True)
+    renews_on = Column(DateTime(timezone=True), nullable=True)
+    notes = Column(Text, nullable=True)
+    document = Column(LargeBinary, nullable=True)
+    document_name = Column(String(255), nullable=True)
+    updated_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'active', 'expired', 'ended')", name="ck_regional_agreements_status"),
+    )
+
+
+class RegionalSettings(Base):
+    """The service area and the front door's settings: one row. Shape and
+    validation: app/services/regional.py. In its own table so the busy
+    system_settings row is untouched."""
+
+    __tablename__ = "regional_settings"
+
+    id = Column(Integer, primary_key=True)
+    data = Column(JSON, nullable=False, default=dict)
+    updated_by = Column(String(100), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class RegionalHubToken(Base):
+    """The credential the front door presents on /api/regional/hub-config.
+    Stored like Open311 keys and updater tokens: hash and prefix only."""
+
+    __tablename__ = "regional_hub_tokens"
+
+    id = Column(Integer, primary_key=True)
+    label = Column(String(100), nullable=True)
+    token_prefix = Column(String(16), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)

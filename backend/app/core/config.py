@@ -1,7 +1,7 @@
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
-from typing import Optional
+from typing import Literal, Optional
 import logging
 import os
 
@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     # Shared secret for the orchestrator's provisioning/telemetry API (A4/A5).
     # The endpoints are inert unless this is set.
     provisioning_token: Optional[str] = None
+
+    # Regional hosting (docs/design/regional-console.md). "standalone" is an
+    # ordinary instance and every /api/regional route is 404. "member" is a
+    # municipality in a region. "host" is the regional console: its admin
+    # manages the members and the front door, and it takes no reports itself.
+    regional_role: Literal["standalone", "member", "host"] = "standalone"
 
     # Build/version stamp exposed on /api/health/quick for rollout gating (A3).
     #
