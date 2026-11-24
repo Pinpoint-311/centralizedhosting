@@ -1382,7 +1382,7 @@ export default function ResidentPortal() {
                                                 </span>
                                                 <div className="min-w-0">
                                                     <h2 id="where-heading" className="text-xl sm:text-2xl font-semibold text-white tracking-tight">
-                                                        Where is the problem?
+                                                        Choose a location
                                                     </h2>
                                                     <p className="text-sm text-white/60 mt-0.5">
                                                         Search, use your location, or tap the map.
@@ -1453,7 +1453,7 @@ export default function ResidentPortal() {
                                                 <div className="space-y-4">
                                                     <h2 className="text-lg sm:text-xl font-semibold text-white text-center">
                                                         {spotInfo.status === 'member'
-                                                            ? 'What is the problem?'
+                                                            ? 'Choose a service'
                                                             : 'You can still report these here'}
                                                     </h2>
                                                     {(() => {
@@ -1856,7 +1856,7 @@ export default function ResidentPortal() {
                                                         onChoose={(s) => {
                                                             setSpotMismatch(null);
                                                             switchFormService(s, location.lat, location.lng);
-                                                            announce(`Category changed to ${s.service_name}. Your details are kept.`);
+                                                            announce(`Service changed to ${s.service_name}. Your details are kept.`);
                                                         }}
                                                     />
                                                 )}

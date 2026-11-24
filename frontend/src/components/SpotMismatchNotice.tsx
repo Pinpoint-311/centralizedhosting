@@ -72,7 +72,7 @@ export default function SpotMismatchNotice({
                 {kind !== 'outside' && services.length > 0 && (
                     <div className="mt-5">
                         <p className="text-[11px] uppercase tracking-wider text-white/55 font-semibold mb-2.5">
-                            {kind === 'non_member' ? 'You can report these here' : 'Choose a category for this location'}
+                            {kind === 'non_member' ? 'You can report these here' : 'Choose a service for this location'}
                         </p>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                             {services.map((s) => {

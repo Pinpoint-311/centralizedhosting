@@ -159,7 +159,7 @@ describe('location-first home', () => {
     it('asks where first, in place of the category grid, with the county and town outlines', async () => {
         render(<ResidentPortal />);
         expect(await screen.findByRole('heading', { level: 1, name: 'How can we help?' })).toBeTruthy();
-        expect(screen.getByRole('heading', { name: 'Where is the problem?' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Choose a location' })).toBeTruthy();
         // Nothing to search until there is a spot.
         expect(screen.queryByLabelText('Search services...')).toBeNull();
         expect(screen.getByRole('button', { name: /Track Requests/ })).toBeTruthy();
@@ -413,7 +413,7 @@ describe('a town portal (mode off)', () => {
         await screen.findByRole('heading', { level: 1, name: 'How can we help?' });
         await waitFor(() => expect(api.getServices).toHaveBeenCalledWith());
         expect(screen.getByRole('link', { name: 'Staff Login' })).toBeTruthy();
-        expect(screen.queryByRole('heading', { name: 'Where is the problem?' })).toBeNull();
+        expect(screen.queryByRole('heading', { name: 'Choose a location' })).toBeNull();
         expect(screen.getByText(/Select a category below to get started/)).toBeTruthy();
         expect(api.resolveLocation).not.toHaveBeenCalled();
     });
