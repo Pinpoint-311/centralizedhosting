@@ -12,6 +12,7 @@ export function sourceLabel(source?: string | null): string {
         case 'walk_in': return 'In person';
         case 'other': return 'Other';
         case 'open311': return 'Open311 app';
+        case 'transfer': return 'Transferred';
         default:
             if (source.startsWith('integration_')) {
                 const name = source.slice('integration_'.length).replace(/_/g, ' ');

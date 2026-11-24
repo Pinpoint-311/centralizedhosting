@@ -7,6 +7,7 @@ describe('sourceLabel', () => {
         expect(sourceLabel('email')).toBe('Email');
         expect(sourceLabel('walk_in')).toBe('In person');
         expect(sourceLabel('other')).toBe('Other');
+        expect(sourceLabel('transfer')).toBe('Transferred');
     });
     it('calls resident submissions Online and names connector imports', () => {
         expect(sourceLabel('resident_portal')).toBe('Online');
