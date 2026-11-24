@@ -24,7 +24,7 @@ def test_relays_whitelisted_paths_to_the_portal_member(client, fake):
     assert outlines["Alder Township"]["geojson"]["geometry"]["type"] in ("Polygon", "MultiPolygon")
     # The other municipalities, thin and grey, so they still show; members first.
     rest = [o for o in r.json()["region_outlines"] if o.get("muted")]
-    assert rest and all(o["color"] == "#94a3b8" and "id" not in o for o in rest)
+    assert rest and all(o["color"] == "#64748b" and "id" not in o for o in rest)
     assert not {o["name"] for o in rest} & set(outlines)
     assert r.json()["region_outlines"][:3] == list(outlines.values())
     # The outer line is the whole service area as one shape, not one town.

@@ -720,7 +720,7 @@ def region_outlines(cfg, geo) -> List[Dict[str, Any]]:
                                     "geometry": f["geometry"]}})
     for name, f in by_name.items():
         if name not in taken:
-            out.append({"name": name, "color": "#94a3b8", "muted": True,
+            out.append({"name": name, "color": "#64748b", "muted": True,
                         "geojson": {"type": "Feature", "properties": {"name": name},
                                     "geometry": f["geometry"]}})
     return out

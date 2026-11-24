@@ -198,10 +198,13 @@ export default function LocationPicker({
                     data: region.geojson,
                     style: {
                         fillColor: region.color,
-                        fillOpacity: region.muted ? 0 : 0.08,
+                        // Muted (a place shown for orientation) is quieter than a
+                        // member's colour but must still read on a light basemap
+                        // and on satellite imagery: 1.25 px at 60% did not.
+                        fillOpacity: region.muted ? 0.06 : 0.08,
                         strokeColor: region.color,
-                        strokeWidth: region.muted ? 1.25 : 2,
-                        strokeOpacity: region.muted ? 0.6 : 0.95,
+                        strokeWidth: 2,
+                        strokeOpacity: region.muted ? 0.9 : 0.95,
                         clickable: false,
                     },
                 }));
