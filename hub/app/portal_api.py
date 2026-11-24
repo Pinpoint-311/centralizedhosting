@@ -293,6 +293,11 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             out["default_center"] = {"lat": cfg.county.center[0], "lng": cfg.county.center[1]}
             out["default_zoom"] = cfg.county.zoom
         out["region_outlines"] = hub.region_outlines
+        # The map's outer line and its in/out check: the whole county. The
+        # member's own boundary is a list of municipalities, of which the map
+        # draws only the first.
+        if hub.area_outline:
+            out["township_boundary"] = hub.area_outline
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/map-layers/")
@@ -696,15 +701,23 @@ def _json_relay(resp) -> Response:
 
 
 def region_outlines(cfg, geo) -> List[Dict[str, Any]]:
-    """Each participating town's outline, in its colour, for the location map."""
+    """Each participating town's outline, in its colour, for the location map,
+    then the other municipalities as thin grey lines so they still show."""
     fc = geo.outlines_geojson({})
     by_name = {f["properties"]["name"]: f for f in fc["features"]}
     out = []
+    taken = set()
     for mid, m in cfg.members.items():
         f = by_name.get(m.municipality or "")
         if f:
+            taken.add(m.municipality)
             out.append({"id": mid, "name": m.display_name, "color": m.color,
                         "geojson": {"type": "Feature", "properties": {"name": m.display_name},
+                                    "geometry": f["geometry"]}})
+    for name, f in by_name.items():
+        if name not in taken:
+            out.append({"name": name, "color": "#94a3b8", "muted": True,
+                        "geojson": {"type": "Feature", "properties": {"name": name},
                                     "geometry": f["geometry"]}})
     return out
 

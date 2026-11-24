@@ -117,6 +117,20 @@ class GeoIndex:
                 best = RoadHit(name=name, owner_code=owner, distance_m=round(d, 1))
         return best
 
+    def area_outline(self, tolerance_deg: float = 0.0002) -> Optional[dict]:
+        """The whole service area as one shape (every municipality merged), for
+        the map's outer line. A 2 m close/open seals slivers where neighbouring
+        outlines do not quite meet, so no hairline seams or holes show."""
+        if not self.muni_geoms:
+            return None
+        eps = 0.00002
+        merged = shapely.union_all([g.buffer(eps) for g in self.muni_geoms]).buffer(-eps)
+        merged = merged.simplify(tolerance_deg, preserve_topology=True)
+        if merged.is_empty:
+            return None
+        return {"type": "Feature", "properties": {"name": "service area"},
+                "geometry": _round_coords(mapping(merged))}
+
     def outlines_geojson(self, status_for: Dict[str, Dict[str, Any]], tolerance_deg: float = 0.0001) -> dict:
         """Simplified municipality outlines (~10 m tolerance) for the map."""
         feats = []

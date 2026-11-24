@@ -37,7 +37,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
                         {required && <span className="sr-only">(required)</span>}
                     </label>
                 )}
-                <div className="relative z-50">
+                {/* z-10, under the sticky site header (z-40): at z-50 a select scrolled
+                    up over the header and hid the non-emergency banner. The
+                    option list is the browser's own and is not affected. */}
+                <div className="relative z-10">
                     <select
                         ref={ref}
                         id={selectId}

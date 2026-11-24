@@ -215,10 +215,10 @@ export default function LocationPicker({
                     data: region.geojson,
                     style: {
                         fillColor: region.color,
-                        fillOpacity: 0.08,
+                        fillOpacity: region.muted ? 0 : 0.08,
                         strokeColor: region.color,
-                        strokeWidth: 2,
-                        strokeOpacity: 0.95,
+                        strokeWidth: region.muted ? 1.25 : 2,
+                        strokeOpacity: region.muted ? 0.6 : 0.95,
                         clickable: false,
                     },
                 }));

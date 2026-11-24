@@ -18,10 +18,18 @@ def test_relays_whitelisted_paths_to_the_portal_member(client, fake):
     assert r.status_code == 200 and r.json()["map_provider"] == "esri"
     assert r.headers["cache-control"] == "no-store"
     # Each participating town's outline, in its colour, for the location map.
-    outlines = {o["name"]: o for o in r.json()["region_outlines"]}
+    outlines = {o["name"]: o for o in r.json()["region_outlines"] if not o.get("muted")}
     assert set(outlines) == {"Alder Township", "Birchfield Borough", "Dunmore City"}
     assert outlines["Alder Township"]["color"] == "#22c55e"
     assert outlines["Alder Township"]["geojson"]["geometry"]["type"] in ("Polygon", "MultiPolygon")
+    # The other municipalities, thin and grey, so they still show; members first.
+    rest = [o for o in r.json()["region_outlines"] if o.get("muted")]
+    assert rest and all(o["color"] == "#94a3b8" and "id" not in o for o in rest)
+    assert not {o["name"] for o in rest} & set(outlines)
+    assert r.json()["region_outlines"][:3] == list(outlines.values())
+    # The outer line is the whole service area as one shape, not one town.
+    tb = r.json()["township_boundary"]
+    assert tb["type"] == "Feature" and tb["geometry"]["type"] == "Polygon"
     r = client.get("/api/gis/geocode", params={"address": "1 Main St"},
                    headers={"Cookie": "session=abc", "Authorization": "Bearer t", "X-Forwarded-For": "6.6.6.6"})
     assert r.status_code == 200 and r.json()["formatted_address"] == "1 Main St"

@@ -290,6 +290,7 @@ class Hub:
         self.outlines = json.dumps(self.geo.outlines_geojson(self._muni_status()), separators=(",", ":"))
         self.public_config = self._public_config()
         self.region_outlines = portal_api.region_outlines(cfg, self.geo)
+        self.area_outline = self.geo.area_outline()
         missing = [mid for mid, k in keys.items() if not k]
         for mid in missing:
             log.warning("api key env var not set", extra={"member": mid, "env": cfg.members[mid].api_key_env})

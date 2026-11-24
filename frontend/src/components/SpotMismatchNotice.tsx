@@ -16,7 +16,7 @@ export interface SpotMismatchNoticeProps {
     kind: SpotMismatchKind;
     placeName?: string | null;
     serviceName: string;
-    /** The service area, for "outside": e.g. "Mercer County". */
+    /** The service area's name, for "outside". */
     areaName?: string | null;
     /** What can be reported at this spot instead. */
     services: ServiceDefinition[];

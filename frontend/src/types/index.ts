@@ -460,6 +460,8 @@ export interface RegionOutline {
     color: string;
     /** GeoJSON Feature, FeatureCollection or geometry. */
     geojson: object;
+    /** A thin unfilled line: a place shown for orientation only. */
+    muted?: boolean;
 }
 
 /** Where a spot falls, from a regional front door (GET /api/resolve-location). */
