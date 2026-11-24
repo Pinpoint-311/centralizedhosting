@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
     setRegionalMemberKey: vi.fn(),
     deleteRegionalMemberKey: vi.fn(),
     checkRegionalMember: vi.fn(),
+    issueRegionalMemberLinkToken: vi.fn(),
+    deleteRegionalMemberLinkToken: vi.fn(),
     uploadImage: vi.fn(),
 }));
 vi.mock('../../services/api', () => ({ api, default: api }));
@@ -113,5 +115,51 @@ describe('RegionalMembers', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Delete Beta' }));
         await waitFor(() => expect(api.deleteRegionalMember).toHaveBeenCalledWith(2));
         await waitFor(() => expect(screen.queryByText('Beta')).toBeNull());
+    });
+
+    it('shows a Link token badge and offers the action on members only', async () => {
+        api.getRegionalMembers.mockResolvedValue([{ ...alpha, has_link_token: true }, beta, gamma]);
+        render(<RegionalMembers />);
+        const members = await screen.findByRole('region', { name: 'Members' });
+        expect(within(members).getByText('Link token', { selector: 'span *, span' })).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /^Link token for / })).toHaveLength(1);
+    });
+
+    it('issues a link token and shows it once with a copy button', async () => {
+        api.issueRegionalMemberLinkToken.mockResolvedValue({ token: 'lt_secret' });
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+        render(<RegionalMembers />);
+        await userEvent.click(await screen.findByRole('button', { name: 'Link token for Alpha' }));
+        const dialogEl = await screen.findByRole('dialog');
+        await userEvent.click(within(dialogEl).getByRole('button', { name: 'Issue' }));
+        await waitFor(() => expect(api.issueRegionalMemberLinkToken).toHaveBeenCalledWith(1));
+        // No existing token: nothing to confirm.
+        expect(dialog.confirm).not.toHaveBeenCalled();
+        expect((await within(dialogEl).findByTestId('link-new-token')).textContent).toContain('lt_secret');
+        await userEvent.click(within(dialogEl).getByRole('button', { name: 'Copy token' }));
+        expect(writeText).toHaveBeenCalledWith('lt_secret');
+        await userEvent.click(within(dialogEl).getByRole('button', { name: 'Done' }));
+        // Closed: the token is gone, the badge stays.
+        await waitFor(() => expect(screen.queryByText('lt_secret')).toBeNull());
+        const members = screen.getByRole('region', { name: 'Members' });
+        expect(within(members).getByText('Link token', { selector: 'span *, span' })).toBeTruthy();
+    });
+
+    it('confirms before replacing a token, and revokes', async () => {
+        api.getRegionalMembers.mockResolvedValue([{ ...alpha, has_link_token: true }, beta, gamma]);
+        api.issueRegionalMemberLinkToken.mockResolvedValue({ token: 'lt_new' });
+        api.deleteRegionalMemberLinkToken.mockResolvedValue(undefined);
+        dialog.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        render(<RegionalMembers />);
+        await userEvent.click(await screen.findByRole('button', { name: 'Link token for Alpha' }));
+        const dialogEl = await screen.findByRole('dialog');
+        await userEvent.click(within(dialogEl).getByRole('button', { name: 'Replace' }));
+        expect(dialog.confirm).toHaveBeenCalledTimes(1);
+        expect(api.issueRegionalMemberLinkToken).not.toHaveBeenCalled();
+        await userEvent.click(within(dialogEl).getByRole('button', { name: 'Revoke' }));
+        await waitFor(() => expect(api.deleteRegionalMemberLinkToken).toHaveBeenCalledWith(1));
+        expect(await within(dialogEl).findByText('No token')).toBeTruthy();
+        expect(within(dialogEl).getByRole('button', { name: 'Issue' })).toBeTruthy();
     });
 });

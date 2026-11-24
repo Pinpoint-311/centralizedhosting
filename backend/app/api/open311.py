@@ -1783,6 +1783,8 @@ async def _decorate_detail(db: AsyncSession, request: ServiceRequest) -> None:
     edit, so a fact only the GET set would vanish the moment staff saved.
     """
     request.external_links = await _linked_platforms(db, request.id)
+    from app.services.regional_transfers import transfers_for
+    request.transfers = await transfers_for(db, request.id)
     request.sla_due_datetime = None
     request.sla_state = None
     try:
@@ -2969,6 +2971,9 @@ _SPEC_FIELD_MAX = {
     "address_string": 500, "address_id": 100, "zipcode": 20, "device_id": 200,
     "account_id": 200, "jurisdiction_id": 100, "api_key": 128, "lat": 40, "long": 40,
     "description": 4000, "preferred_language": 10,
+    # A transfer from another member of the region (app/services/regional_transfers).
+    "transfer_from_name": 200, "transfer_from_request_id": 100, "transfer_from_url": 500,
+    "transfer_note": 1000,
 }
 _ATTRIBUTE_VALUE_MAX = 1000
 
@@ -3137,6 +3142,22 @@ async def create_request_open311(request: Request, db: AsyncSession = Depends(ge
             raise open311_format.Open311Error(429, "Rate limit exceeded. Try again in a minute.",
                                               {"Retry-After": "60"})
 
+    # A report another member of the region transferred here through the
+    # front door. Only with a key, and only while this town accepts transfers:
+    # refused outright rather than filed as an ordinary report, so the sender
+    # does not close its copy believing it arrived as a transfer.
+    from app.services import regional_transfers
+    transfer = {name: _first(fields, name) for name in regional_transfers.INCOMING_FIELDS}
+    transfer = {name: value for name, value in transfer.items() if value}
+    if transfer:
+        if key is None or not await regional_transfers.accepts_transfers(db):
+            if open311_format.wants_xml(request.url.path):
+                raise open311_format.Open311Error(403, "transfers_off")
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=403, content={"error": "transfers_off"})
+        if "transfer_from_url" in transfer and not re.match(r"^https?://", transfer["transfer_from_url"]):
+            raise HTTPException(status_code=400, detail="transfer_from_url must be an http(s) URL")
+
     service_code = _first(fields, "service_code")
     if not service_code:
         raise HTTPException(status_code=400, detail="service_code is required")
@@ -3202,10 +3223,15 @@ async def create_request_open311(request: Request, db: AsyncSession = Depends(ge
         audit_extra["api_key_id"] = None
     if account_id:
         audit_extra["account_id"] = account_id
+    if transfer:
+        audit_extra["transfer_from"] = transfer.get("transfer_from_name")
 
     created = await _intake_resident_report(
-        db, request_data, source="open311", notify_resident=bool(email), audit_extra=audit_extra,
+        db, request_data, source="transfer" if transfer else "open311", notify_resident=bool(email),
+        audit_extra=audit_extra,
     )
+    if transfer:
+        await regional_transfers.record_incoming(db, created.id, transfer)
     if key is not None:
         await open311_keys.touch(db, key)
 

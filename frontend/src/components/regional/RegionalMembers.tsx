@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Plus, Pencil, Trash2, Activity, KeyRound } from 'lucide-react';
+import { Plus, Pencil, Trash2, Activity, KeyRound, Link2, Copy, Check } from 'lucide-react';
 
 import { api } from '../../services/api';
 import type { RegionalMember, RegionalMemberCheck, RegionalMemberInput, RegionalMemberKind } from '../../types';
@@ -123,6 +123,13 @@ export default function RegionalMembers() {
     const [keyText, setKeyText] = useState('');
     const [keyBusy, setKeyBusy] = useState(false);
 
+    // Link token (transfers between agencies): shown once, right after issue.
+    const [linkFor, setLinkFor] = useState<RegionalMember | null>(null);
+    const [linkToken, setLinkToken] = useState<string | null>(null);
+    const [linkCopied, setLinkCopied] = useState(false);
+    const [linkBusy, setLinkBusy] = useState(false);
+    const [linkError, setLinkError] = useState<string | null>(null);
+
     const load = useCallback(async () => {
         setError(null);
         try {
@@ -222,6 +229,73 @@ export default function RegionalMembers() {
         }
     };
 
+    const openLink = (m: RegionalMember) => {
+        setLinkFor(m);
+        setLinkToken(null);
+        setLinkCopied(false);
+        setLinkError(null);
+    };
+    const closeLink = () => { setLinkFor(null); setLinkToken(null); };
+
+    const issueLink = async () => {
+        if (!linkFor) return;
+        if (linkFor.has_link_token) {
+            const ok = await dialog.confirm({
+                title: 'Replace link token',
+                message: `Replace the link token for ${linkFor.display_name}? The current one stops working.`,
+                variant: 'danger',
+                confirmText: 'Replace',
+            });
+            if (!ok) return;
+        }
+        setLinkBusy(true);
+        setLinkError(null);
+        try {
+            const { token } = await api.issueRegionalMemberLinkToken(linkFor.id);
+            setLinkToken(token);
+            setLinkCopied(false);
+            replace({ ...linkFor, has_link_token: true });
+            setLinkFor(cur => (cur ? { ...cur, has_link_token: true } : cur));
+        } catch (err) {
+            setLinkError(errorText(err, 'Could not issue the token'));
+        } finally {
+            setLinkBusy(false);
+        }
+    };
+
+    const revokeLink = async () => {
+        if (!linkFor) return;
+        const ok = await dialog.confirm({
+            title: 'Revoke link token',
+            message: `Revoke the link token for ${linkFor.display_name}?`,
+            variant: 'danger',
+            confirmText: 'Revoke',
+        });
+        if (!ok) return;
+        setLinkBusy(true);
+        setLinkError(null);
+        try {
+            await api.deleteRegionalMemberLinkToken(linkFor.id);
+            setLinkToken(null);
+            replace({ ...linkFor, has_link_token: false });
+            setLinkFor(cur => (cur ? { ...cur, has_link_token: false } : cur));
+        } catch (err) {
+            setLinkError(errorText(err, 'Could not revoke the token'));
+        } finally {
+            setLinkBusy(false);
+        }
+    };
+
+    const copyLink = async () => {
+        if (!linkToken) return;
+        try {
+            await navigator.clipboard.writeText(linkToken);
+            setLinkCopied(true);
+        } catch {
+            setLinkError('Copy failed');
+        }
+    };
+
     const remove = async (m: RegionalMember) => {
         const ok = await dialog.confirm({
             title: 'Delete member',
@@ -305,6 +379,9 @@ export default function RegionalMembers() {
                                                             ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
                                                             : <Chip tone="warning" icon={KeyRound}>No key</Chip>
                                                     )}
+                                                    {m.kind === 'member' && m.has_link_token && (
+                                                        <Chip tone="info" icon={Link2}>Link token</Chip>
+                                                    )}
                                                 </div>
                                                 <div className="flex items-center gap-1 shrink-0">
                                                     {m.kind === 'member' && (
@@ -317,6 +394,17 @@ export default function RegionalMembers() {
                                                             aria-label={`Check ${m.display_name}`}
                                                         >
                                                             Check
+                                                        </Button>
+                                                    )}
+                                                    {m.kind === 'member' && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            leftIcon={<Link2 className="w-4 h-4" />}
+                                                            onClick={() => openLink(m)}
+                                                            aria-label={`Link token for ${m.display_name}`}
+                                                        >
+                                                            Link token
                                                         </Button>
                                                     )}
                                                     <button type="button" onClick={() => openEdit(m)} className={ROW_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
@@ -340,6 +428,41 @@ export default function RegionalMembers() {
                     );
                 })
             )}
+
+            <Modal isOpen={!!linkFor} onClose={closeLink} title={linkFor ? `Link token · ${linkFor.display_name}` : 'Link token'}>
+                {linkFor && (
+                    <div className="space-y-4">
+                        <ErrorNote message={linkError} />
+                        <div>
+                            {linkFor.has_link_token
+                                ? <Chip tone="success" icon={Link2}>Token issued</Chip>
+                                : <Chip tone="neutral" icon={Link2}>No token</Chip>}
+                        </div>
+                        {linkToken && (
+                            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 space-y-3" data-testid="link-new-token">
+                                <p className="text-sm font-medium text-amber-200">Shown once. Copy it now.</p>
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                    <code className="flex-1 break-all rounded bg-black/30 px-3 py-2 font-mono text-sm text-white select-all">
+                                        {linkToken}
+                                    </code>
+                                    <Button variant="secondary" size="sm" onClick={copyLink} leftIcon={linkCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}>
+                                        {linkCopied ? 'Copied' : 'Copy token'}
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+                        <div className="flex flex-wrap justify-end gap-3 pt-2">
+                            {linkFor.has_link_token && (
+                                <Button variant="ghost" onClick={revokeLink} disabled={linkBusy}>Revoke</Button>
+                            )}
+                            <Button variant="secondary" onClick={issueLink} isLoading={linkBusy}>
+                                {linkFor.has_link_token ? 'Replace' : 'Issue'}
+                            </Button>
+                            <Button onClick={closeLink}>Done</Button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
 
             <Modal isOpen={open} onClose={close} title={editing ? `Edit ${editing.display_name}` : 'Add member'} size="lg">
                 <form onSubmit={save} className="space-y-4" noValidate>

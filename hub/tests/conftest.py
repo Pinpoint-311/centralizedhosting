@@ -80,6 +80,9 @@ class FakePinpoint:
         self.road_rules: Dict[str, Callable[[dict], dict]] = {}
         self.public_lists: Dict[str, list] = {}
         self.details: Dict[str, dict] = {}
+        # GET /api/regional/partnership/status per host: a dict answered as
+        # JSON, or a callable(request) -> Response. Absent: 404.
+        self.transfer_status: Dict[str, object] = {}
 
     def portal_list(self, host):
         if host in self.portal_services:
@@ -129,6 +132,11 @@ class FakePinpoint:
             if sub == "audit-log":
                 return httpx.Response(200, json=fixture("public_audit_log.json"))
             return httpx.Response(200, json=self.details[host][srid])
+        if path == "/api/regional/partnership/status":
+            st = self.transfer_status.get(host)
+            if callable(st):
+                return st(request)
+            return httpx.Response(200, json=st) if st is not None else httpx.Response(404)
         svc = self.services.get(host, default_services())
         if path == "/api/open311/v2/services.json":
             return httpx.Response(200, json=svc["list"])

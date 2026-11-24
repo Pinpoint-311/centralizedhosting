@@ -275,6 +275,8 @@ export interface ServiceRequestDetail extends ServiceRequest {
     email: string;
     phone: string | null;
     media_urls: string[];  // Array of photo URLs
+    /** Transfers between agencies, when there are any. docs/design/regional-transfers.md */
+    transfers?: RequestTransfer[];
     /** Photos held back from every public surface because the face and plate
      *  blur could not be completed — a detector timeout or outage. Unredacted,
      *  staff-only, and published only if a staff member releases one. */
@@ -751,13 +753,15 @@ export interface RegionalMember {
     seal_url: string | null;
     /** Read-only. The key itself is write-only. */
     has_api_key: boolean;
+    /** Read-only: a link token is issued (member kind). docs/design/regional-transfers.md */
+    has_link_token?: boolean;
     sort_order: number;
     created_at: string | null;
     updated_at: string | null;
 }
 
 /** Create/update body: everything but the server-owned fields. */
-export type RegionalMemberInput = Partial<Omit<RegionalMember, 'id' | 'has_api_key' | 'created_at' | 'updated_at'>>;
+export type RegionalMemberInput = Partial<Omit<RegionalMember, 'id' | 'has_api_key' | 'has_link_token' | 'created_at' | 'updated_at'>>;
 
 export interface RegionalMemberCheck {
     reachable: boolean;
@@ -825,4 +829,53 @@ export interface RegionalHubToken {
     status?: 'active' | 'revoked';
     /** Plaintext, only in the create answer, once. */
     token?: string;
+}
+
+
+// ============ Transfers between agencies ============
+// Shapes from docs/design/regional-transfers.md.
+
+/** GET /api/regional/partnership (member role, admin). The token is write-only. */
+export interface RegionalPartnership {
+    frontdoor_url: string | null;
+    has_link_token: boolean;
+    sends_transfers: boolean;
+    accepts_transfers: boolean;
+}
+
+export type RegionalPartnershipUpdate = Partial<Pick<RegionalPartnership,
+    'frontdoor_url' | 'sends_transfers' | 'accepts_transfers'>>;
+
+/** A member that accepts transfers, as the front door lists it. */
+export interface TransferTarget {
+    id: string;
+    name: string;
+}
+
+export interface TransferTargetService {
+    service_code: string;
+    service_name: string;
+}
+
+export interface TransferSendInput {
+    target: string;
+    service_code: string;
+    note?: string;
+    include_contact: boolean;
+}
+
+export interface TransferResult {
+    service_request_id: string;
+    agency: string;
+    tracking_url: string | null;
+}
+
+/** One transfer on a request's staff detail. */
+export interface RequestTransfer {
+    direction: 'in' | 'out';
+    other_agency: string;
+    other_request_id: string | null;
+    other_tracking_url: string | null;
+    note: string | null;
+    created_at: string | null;
 }

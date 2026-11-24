@@ -95,13 +95,41 @@ async def _one_host_agency(db, row) -> None:
             raise HTTPException(status_code=409, detail="Another member is already the host agency")
 
 
+async def _with_link_tokens(db, rows):
+    """Attach each member's link-token hash and prefix (plain attributes; the
+    columns are not mapped, see models.RegionalMember) once the migration
+    that adds them has run. Before it, members simply have none."""
+    from app.db import schema_features
+    from app.models import RegionalMember
+
+    if rows and await schema_features.has(db, "regional_members", "link_token_hash"):
+        t = RegionalMember.__table__
+        found = {r.id: (r.link_token_prefix, r.link_token_hash) for r in (await db.execute(
+            select(t.c.id, t.c.link_token_prefix, t.c.link_token_hash).where(
+                t.c.id.in_([m.id for m in rows])))).all()}
+        for m in rows:
+            vars(m)["link_token_prefix"], vars(m)["link_token_hash"] = found.get(m.id, (None, None))
+    return rows
+
+
+async def _set_link_token(db, row, prefix: Optional[str], digest: Optional[str]) -> None:
+    from sqlalchemy import update
+
+    from app.models import RegionalMember
+
+    t = RegionalMember.__table__
+    await db.execute(update(t).where(t.c.id == row.id).values(link_token_prefix=prefix, link_token_hash=digest))
+    await db.commit()
+    vars(row)["link_token_prefix"], vars(row)["link_token_hash"] = prefix, digest
+
+
 async def _member(db, member_id: int):
     from app.models import RegionalMember
 
     row = (await db.execute(select(RegionalMember).where(RegionalMember.id == member_id))).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Member not found")
-    return row
+    return (await _with_link_tokens(db, [row]))[0]
 
 
 @router.get("/members")
@@ -110,6 +138,7 @@ async def list_members(db: AsyncSession = Depends(get_db), admin=Depends(get_cur
 
     rows = (await db.execute(select(RegionalMember).order_by(
         RegionalMember.sort_order, RegionalMember.display_name))).scalars().all()
+    await _with_link_tokens(db, rows)
     return [R.describe_member(r) for r in rows]
 
 
@@ -188,6 +217,37 @@ async def clear_member_key(member_id: int, db: AsyncSession = Depends(get_db), a
         await db.commit()
         await db.refresh(row)
         await _audit(db, admin, "regional_member_key_cleared", {"member_id": row.id, "slug": row.slug})
+    return R.describe_member(row)
+
+
+@router.post("/members/{member_id}/link-token", status_code=status.HTTP_201_CREATED)
+async def issue_link_token(member_id: int, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """A new link token for a member (transfers): answered once, only its hash
+    kept, replacing any previous one. The member's admin pastes it into their
+    own Pinpoint; the front door matches it against the hash in /hub-config."""
+    from app.db import schema_features
+    from app.services import open311_keys
+
+    row = await _member(db, member_id)
+    if row.kind != "member":
+        raise HTTPException(status_code=422, detail="Only members have a link token")
+    if not await schema_features.has(db, "regional_members", "link_token_hash"):
+        raise HTTPException(status_code=503, detail="The database has not been migrated yet")
+    plaintext, prefix, digest = open311_keys.generate_key()
+    await _set_link_token(db, row, prefix, digest)
+    await _audit(db, admin, "regional_member_link_token_issued",
+                 {"member_id": row.id, "slug": row.slug, "token_prefix": prefix})
+    return {"token": plaintext}
+
+
+@router.delete("/members/{member_id}/link-token")
+async def revoke_link_token(member_id: int, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    row = await _member(db, member_id)
+    if R.link_token_hash(row):
+        prefix = vars(row).get("link_token_prefix")
+        await _set_link_token(db, row, None, None)
+        await _audit(db, admin, "regional_member_link_token_revoked",
+                     {"member_id": row.id, "slug": row.slug, "token_prefix": prefix})
     return R.describe_member(row)
 
 
@@ -458,7 +518,7 @@ async def hub_config(db: AsyncSession = Depends(get_db), token=Depends(require_h
     from app.models import RegionalMember
 
     settings = await read_settings(db)
-    members = (await db.execute(select(RegionalMember))).scalars().all()
+    members = await _with_link_tokens(db, (await db.execute(select(RegionalMember))).scalars().all())
     body = R.build_hub_config(settings, members, _decrypt_or_none)
     return Response(content=json.dumps(body, default=str), media_type="application/json",
                     headers={"Cache-Control": "no-store"})

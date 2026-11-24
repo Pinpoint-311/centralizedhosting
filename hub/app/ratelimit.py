@@ -12,6 +12,8 @@ LIMITS: Dict[str, Tuple[int, float]] = {
     "submit": (6, 60.0),
     "geocode": (30, 60.0),
     "photo": (12, 60.0),
+    # Per sending member (key "member:<id>"), not per IP: see transfers.py.
+    "transfer": (30, 60.0),
     "default": (120, 60.0),
 }
 _MAX_KEYS = 50_000

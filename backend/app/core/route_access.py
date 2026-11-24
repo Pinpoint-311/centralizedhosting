@@ -63,6 +63,7 @@ _VERIFIED_IN_HANDLER = {
     "accela_oauth_callback": "Public URL; requires a signed, time-limited OAuth state.",
     "delete_comment": "Any signed-in account; only the comment's author or an admin succeeds.",
     "logout": "Any signed-in account.",
+    "partnership_status": "Regional member only (404 elsewhere); requires a live Open311 key of this town in X-API-Key (the front door's). Answers two switches.",
     "public_layer_outlines": "Public; only for a polygon layer an admin put on the resident portal (404 otherwise). Simplified geometry only, no properties or ids; capped per request, rate limited.",
 }
 

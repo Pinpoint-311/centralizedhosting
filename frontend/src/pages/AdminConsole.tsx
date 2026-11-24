@@ -75,6 +75,7 @@ import { combinedRoadList } from '../utils/agencyLibrary';
 import RoadCorridorMap from '../components/RoadCorridorMap';
 import SetupIntegrationsPage from '../components/SetupIntegrationsPage';
 import Open311ApiKeys from '../components/Open311ApiKeys';
+import RegionalPartnership from '../components/regional/RegionalPartnership';
 import { ContextLayerSettingsModal, layerPurposeLabel, limitText, uploadInChunks, useLayerLimits } from '../components/PolygonLayerManager';
 import { ArcGisRefreshButton, ArcGisSourcePanel, arcgisSourceLabel } from '../components/ArcGisImport';
 import { CategoryScopePicker } from '../components/CategoryScopePicker';
@@ -658,7 +659,8 @@ export default function AdminConsole() {
     const dialog = useDialog();
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    const isHost = useRegionalRole() === 'host';
+    const regionalRole = useRegionalRole();
+    const isHost = regionalRole === 'host';
     const [currentTab, setCurrentTab] = useState<Tab>(() => tabFromHash(isHost ? HOST_TABS : TABS));
     // The hash as the page was opened, before the tab effect below writes
     // `#branding` over an empty one.
@@ -2308,6 +2310,7 @@ export default function AdminConsole() {
                                     onRefresh={loadTabData}
                                 />
                                 <Open311ApiKeys />
+                                {regionalRole === 'member' && <RegionalPartnership />}
                             </div>
                         )}
 

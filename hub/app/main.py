@@ -27,7 +27,7 @@ from .geocode import GeocodeError, Geocoder
 from .logs import setup_logging
 from .media import MediaError, validate_photos
 from .pinpoint import Pinpoint, UpstreamError
-from . import portal_api
+from . import portal_api, transfers
 from .ratelimit import ClientIP, SlidingWindow, bucket_for
 from .routing import Decision, allowed_members, decide, member_public, resolve
 from .store import RequestIndex
@@ -219,7 +219,7 @@ class Guard:
                          "retry_after": wait}, status_code=429, headers={"Retry-After": str(wait)}))
 
             cap = (SUBMIT_BODY_MAX if path == "/api/submit" else
-                   portal_api.PORTAL_SUBMIT_MAX if path == portal_api.PORTAL_SUBMIT else
+                   portal_api.PORTAL_SUBMIT_MAX if path in (portal_api.PORTAL_SUBMIT, transfers.TRANSFER) else
                    PHOTO_BODY_MAX if path == PHOTO_SCREEN else OTHER_BODY_MAX)
             declared = headers.get("content-length")
             if declared is not None:
@@ -827,6 +827,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         return await relay(request, "/api/gis/reverse-geocode", params={"lat": lat, "lng": lng})
 
     portal_api.install(app, hub)
+    transfers.install(app, hub)
 
     # Files at the root of the build (icons, manifest, service worker, licence
     # notices). Only plain names that exist there; never index.html itself.

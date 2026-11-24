@@ -103,6 +103,20 @@ The hub's earlier JSON API is unchanged for other clients: `/health`,
 `/api/services/{member}`, `/api/route`, `/api/submit`, `/api/find`,
 `/api/overview`.
 
+### Transfers between members
+
+For members' servers, not residents (docs/design/regional-transfers.md). The
+caller sends `Authorization: Bearer <link token>`; the hub matches its SHA-256
+against each member's `link_token_hash` (from the console) and answers 401
+otherwise. These routes work while the console has the front door switched
+off, are limited to 30/min per sending member, and never log the token.
+
+| Method | Path | Answer |
+| --- | --- | --- |
+| GET | `/api/transfer/targets` | `[{id, name}]`: other members whose `/api/regional/partnership/status` (asked with their own key, cached 60 s) says `accepts_transfers`; unreachable ones are left out |
+| GET | `/api/transfer/targets/{id}/services` | `[{service_code, service_name}]` from the services cache; 404 for an unknown id or the caller |
+| POST | `/api/transfer` | `{target, service_code, description, address, lat, long, media_url[≤3], preferred_language, from_request_id, from_tracking_url, note, first_name, last_name, email, phone}` (≤ 13 MB). Filed with the target's key, adding `transfer_from_name`, `transfer_from_request_id`, `transfer_from_url`, `transfer_note`. 201 `{service_request_id, agency, tracking_url}`, recorded for the tracker. 403 caller as target; 409 `transfers_off` (status re-checked before filing) or `redirected`; 422 `rejected`/`invalid`; 502 `unavailable`/`config_error`; 503 `busy` |
+
 ## Configuration
 
 `HUB_CONFIG` points at the JSON file (default `/config/config.json` in the

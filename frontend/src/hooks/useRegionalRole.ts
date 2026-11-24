@@ -43,7 +43,9 @@ export function rememberedRegionalRole(): RegionalRole | null {
 export function loadRegionalRole(): Promise<RegionalRole> {
     if (cached) return Promise.resolve(cached);
     if (!pending) {
-        pending = api.getSystemConfig()
+        // Inside a then, so a synchronous throw is a failed request too.
+        pending = Promise.resolve()
+            .then(() => api.getSystemConfig())
             .then(cfg => normalise(cfg?.regional_role))
             .catch(() => 'standalone' as RegionalRole)
             .then(role => {

@@ -132,12 +132,22 @@ MEMBER_FIELDS = ("slug", "kind", "display_name", "municipality", "is_host_agency
                  "sort_order")
 
 
+def link_token_hash(row) -> Optional[str]:
+    """The member's link-token hash, if app/api/regional.py attached one.
+
+    The column is not mapped (see models.RegionalMember), so it is read from
+    the instance's own attributes, never from the class.
+    """
+    return vars(row).get("link_token_hash") or None
+
+
 def describe_member(row) -> Dict[str, Any]:
     out = {f: getattr(row, f) for f in MEMBER_FIELDS}
     out["id"] = row.id
     out["aliases"] = list(row.aliases or [])
     out["road_categories"] = list(row.road_categories or [])
     out["has_api_key"] = bool(row.api_key_encrypted)
+    out["has_link_token"] = bool(link_token_hash(row))
     out["created_at"] = row.created_at
     out["updated_at"] = row.updated_at
     return out
@@ -184,6 +194,9 @@ def build_hub_config(settings: RegionalSettingsModel, members: List[Any],
                 "is_county": bool(m.is_host_agency), "aliases": list(m.aliases or []),
                 "seal_url": m.seal_url,
             }
+            if link_token_hash(m):
+                # How the front door knows which member is asking to transfer.
+                out_members[m.slug]["link_token_hash"] = link_token_hash(m)
         elif m.kind == "non_member":
             non_members[m.municipality or m.display_name] = {
                 "display_name": m.display_name, "phone": m.phone, "website": m.website,

@@ -98,4 +98,22 @@ describe('AdminConsole regional role', () => {
         ]);
         expect(screen.getByRole('button', { name: /Staff Dashboard/ })).toBeTruthy();
     });
+
+    it.each([
+        ['member', { regional_role: 'member' }, true],
+        ['standalone', { regional_role: 'standalone' }, false],
+        ['absent', {}, false],
+    ])('offers the regional partnership on Setup & Integration only as a member (%s)', async (_name, config, shown) => {
+        state.config = config;
+        window.location.hash = '#integration';
+        await mount();
+        await screen.findByRole('button', { name: /Open311 API keys/ });
+        await new Promise(r => setTimeout(r, 0));
+        if (shown) {
+            expect(await screen.findByRole('button', { name: /Regional partnership/ })).toBeTruthy();
+        } else {
+            expect(screen.queryByRole('button', { name: /Regional partnership/ })).toBeNull();
+        }
+    });
 });
+

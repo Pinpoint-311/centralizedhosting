@@ -31,6 +31,12 @@ import {
     RegionalAgreementInput,
     RegionalSettings,
     RegionalHubToken,
+    RegionalPartnership,
+    RegionalPartnershipUpdate,
+    TransferTarget,
+    TransferTargetService,
+    TransferSendInput,
+    TransferResult,
 } from '../types';
 import type {
     CurrentVersion, NewUpgradeRequest, UpdaterRelease, UpdaterState, UpdaterTokenRecord, UpgradeRequestRecord,
@@ -2082,6 +2088,52 @@ class ApiClient {
 
     async revokeRegionalHubToken(id: number): Promise<RegionalHubToken> {
         return this.request<RegionalHubToken>(`/regional/hub-tokens/${id}/revoke`, { method: 'POST' });
+    }
+
+    /** Answers the plaintext link token once; replaces any previous one. */
+    async issueRegionalMemberLinkToken(id: number): Promise<{ token: string }> {
+        return this.request<{ token: string }>(`/regional/members/${id}/link-token`, { method: 'POST' });
+    }
+
+    async deleteRegionalMemberLinkToken(id: number): Promise<unknown> {
+        return this.request<unknown>(`/regional/members/${id}/link-token`, { method: 'DELETE' });
+    }
+
+    // Transfers between agencies (member role). docs/design/regional-transfers.md
+    async getRegionalPartnership(): Promise<RegionalPartnership> {
+        return this.request<RegionalPartnership>('/regional/partnership');
+    }
+
+    async updateRegionalPartnership(data: RegionalPartnershipUpdate): Promise<RegionalPartnership> {
+        return this.request<RegionalPartnership>('/regional/partnership', { method: 'PUT', body: JSON.stringify(data) });
+    }
+
+    /** The link token from the console. Write-only. */
+    async setRegionalLinkToken(token: string): Promise<RegionalPartnership | undefined> {
+        return this.request<RegionalPartnership | undefined>('/regional/partnership/link-token', {
+            method: 'PUT',
+            body: JSON.stringify({ token }),
+        });
+    }
+
+    async deleteRegionalLinkToken(): Promise<RegionalPartnership | undefined> {
+        return this.request<RegionalPartnership | undefined>('/regional/partnership/link-token', { method: 'DELETE' });
+    }
+
+    async getTransferTargets(): Promise<TransferTarget[]> {
+        return this.request<TransferTarget[]>('/regional/transfer/targets');
+    }
+
+    async getTransferTargetServices(targetId: string): Promise<TransferTargetService[]> {
+        return this.request<TransferTargetService[]>(`/regional/transfer/targets/${encodeURIComponent(targetId)}/services`);
+    }
+
+    /** `requestId` is the request number (service_request_id), as on the other staff routes. */
+    async sendTransfer(requestId: string, data: TransferSendInput): Promise<TransferResult> {
+        return this.request<TransferResult>(`/regional/transfer/${encodeURIComponent(requestId)}`, {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
     }
 
     async getOpen311Settings(): Promise<Open311Settings> {

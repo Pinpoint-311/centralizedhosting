@@ -24,6 +24,7 @@ log = logging.getLogger("hub.pinpoint")
 TIMEOUT = httpx.Timeout(10.0)
 SERVICES_TTL = 300.0
 PARTNER_TTL = 60.0
+TRANSFER_STATUS_TTL = 60.0
 NOT_FOUND_TTL = 60.0
 USER_AGENT = "PinpointHub/1.0"
 
@@ -195,6 +196,7 @@ class Pinpoint:
         # public request lists), fetched on residents' behalf.
         self.portal_cache = TTLCache(SERVICES_TTL)
         self.public_cache = TTLCache(PARTNER_TTL)
+        self.transfer_cache = TTLCache(TRANSFER_STATUS_TTL)
         # request id -> when every member last said it does not have it, so an
         # unknown id asked again (or guessed in a loop) is not re-asked of every town.
         self.not_found: "OrderedDict[str, float]" = OrderedDict()
@@ -311,6 +313,8 @@ class Pinpoint:
             return {"outcome": "redirected", **parse_redirect(data)}
         if status in (400, 422):
             return {"outcome": "rejected", "messages": _messages(data) or ["The town's system did not accept this report."]}
+        if status == 403 and "transfers_off" in str(data):
+            return {"outcome": "transfers_off"}
         if status in (401, 403):
             log.error("member refused the hub's api key", extra={"member": mid, "status": status})
             return {"outcome": "config_error"}
@@ -321,6 +325,34 @@ class Pinpoint:
         else:
             log.error("unexpected submit status", extra={"member": mid, "status": status})
         return {"outcome": "unavailable"}
+
+    # -- transfers ---------------------------------------------------------
+    async def transfer_status(self, mid: str, fresh: bool = False) -> Dict[str, Any]:
+        """{"state": "ok" | "unavailable", "accepts_transfers": bool}, cached 60 s.
+
+        Asked with the member's own key. Failures are cached too, so a dead
+        member is not re-asked on every list; `fresh` skips the cache (and
+        refreshes it) for the check made just before filing.
+        """
+        async def fetch():
+            key = self.keys.get(mid)
+            if not key:
+                return {"state": "unavailable", "accepts_transfers": False}
+            try:
+                resp = await self._get(mid, "/api/regional/partnership/status", headers={"X-API-Key": key})
+            except UpstreamError:
+                return {"state": "unavailable", "accepts_transfers": False}
+            data = _json(resp)
+            if resp.status_code != 200 or not isinstance(data, dict):
+                log.warning("transfer status failed", extra={"member": mid, "status": resp.status_code})
+                return {"state": "unavailable", "accepts_transfers": False}
+            return {"state": "ok", "accepts_transfers": data.get("accepts_transfers") is True}
+
+        if fresh:
+            value = await fetch()
+            self.transfer_cache.put(mid, value)
+            return value
+        return await self.transfer_cache.get(mid, fetch)
 
     # -- county view -------------------------------------------------------
     def sharing_since(self) -> str:

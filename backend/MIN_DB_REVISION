@@ -17,7 +17,13 @@
 # expand case. Get it wrong in the safe direction: naming a NEWER revision only
 # blocks a rollout, while naming an older one lets a broken build reach towns.
 #
-# Head is f7c9e1a3b5d8 (regional_console) -- four new tables used only by the
+# Head is a8d0f2b4c6e1 (regional_transfers) -- two nullable columns on
+# regional_members and two new tables (regional_partnership, request_transfers).
+# Expand: the console reads the new columns only once app/db/schema_features
+# sees them, and a member reads the new tables the same way. The floor is its
+# parent, f7c9e1a3b5d8.
+#
+# Before that, head was f7c9e1a3b5d8 (regional_console) -- four new tables used only by the
 # regional console (REGIONAL_ROLE=host). Nothing existing changes. Expand: the
 # floor is its parent, e2a4c6e8f0b3.
 #
@@ -99,4 +105,4 @@
 # contract migrations (retire_hard_delete, drop_dead_documents_pushed_flag, the
 # NOT NULL on retention state) that this build genuinely cannot start against --
 # so the declared floor was claiming compatibility the image does not have.
-e2a4c6e8f0b3
+f7c9e1a3b5d8

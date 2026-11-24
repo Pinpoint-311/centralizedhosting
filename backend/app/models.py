@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, LargeBinary, Column, Integer, String, DateTime, ForeignKey, JSON, Float, Text, Boolean, Table, UniqueConstraint, CheckConstraint, Index, event, select
+from sqlalchemy import BigInteger, LargeBinary, Column, Integer, String, DateTime, ForeignKey, JSON, Float, Text, Boolean, Table, UniqueConstraint, CheckConstraint, Index, event, select, text
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -2045,6 +2045,14 @@ class RegionalMember(Base):
     seal_url = Column(String(500), nullable=True)
     # The key this member issued to the front door, encrypted (app.core.encryption).
     api_key_encrypted = Column(Text, nullable=True)
+    # The link token the console issued to this member for transfers: hash and
+    # prefix only, like Open311 keys. In the table but not mapped (see
+    # __mapper_args__): a later migration added them, so the ORM never names
+    # them in a SELECT or INSERT, and app/api/regional.py reads and writes them
+    # only once app/db/schema_features sees them. The build still runs on the
+    # schema before it.
+    link_token_prefix = Column(String(16), nullable=True)
+    link_token_hash = Column(String(64), nullable=True)
     sort_order = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -2052,6 +2060,7 @@ class RegionalMember(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('member', 'non_member', 'agency')", name="ck_regional_members_kind"),
     )
+    __mapper_args__ = {"exclude_properties": ["link_token_prefix", "link_token_hash"]}
 
 
 class RegionalAgreement(Base):
@@ -2105,3 +2114,49 @@ class RegionalHubToken(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Transfers between members (REGIONAL_ROLE=member). See
+# docs/design/regional-transfers.md. Empty on every other instance.
+# ---------------------------------------------------------------------------
+
+
+class RegionalPartnership(Base):
+    """This member's link to its region's front door: one row. The link token
+    is encrypted and never answered; each switch is this town's own choice."""
+
+    __tablename__ = "regional_partnership"
+
+    id = Column(Integer, primary_key=True)
+    frontdoor_url = Column(String(500), nullable=True)
+    link_token_encrypted = Column(Text, nullable=True)
+    sends_transfers = Column(Boolean, nullable=False, default=False, server_default=sa_false())
+    accepts_transfers = Column(Boolean, nullable=False, default=False, server_default=sa_false())
+    updated_by = Column(String(100), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class RequestTransfer(Base):
+    """A report sent to (out) or received from (in) another member. The
+    other side's number and link are what staff and the resident follow."""
+
+    __tablename__ = "request_transfers"
+
+    id = Column(Integer, primary_key=True)
+    service_request_id = Column(Integer, ForeignKey("service_requests.id", ondelete="CASCADE"),
+                                nullable=False, index=True)
+    direction = Column(String(3), nullable=False)
+    other_agency = Column(String(200), nullable=False)
+    other_request_id = Column(String(100), nullable=True)
+    other_tracking_url = Column(String(500), nullable=True)
+    note = Column(Text, nullable=True)
+    created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("direction IN ('out', 'in')", name="ck_request_transfers_direction"),
+        # One outgoing transfer per request (see the send route's reservation).
+        Index("uq_request_transfers_one_out", "service_request_id", unique=True,
+              postgresql_where=text("direction = 'out'"), sqlite_where=text("direction = 'out'")),
+    )

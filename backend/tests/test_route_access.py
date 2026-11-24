@@ -68,6 +68,10 @@ EXPECTED_PUBLIC = {
     ('GET', '/api/open311/v2/services/{service_code}.xml'),
     ('GET', '/api/open311/v2/tokens/{service_request_id}.json'),
     ('GET', '/api/open311/v2/tokens/{service_request_id}.xml'),
+    # The front door asks a member whether it accepts transfers: no login
+    # dependency, but a live Open311 key is checked in the handler (401), and
+    # it is 404 unless REGIONAL_ROLE=member. See app/api/regional_member.py.
+    ('GET', '/api/regional/partnership/status'),
     ('GET', '/api/sentry-debug'),
     ('GET', '/api/services/'),
     ('GET', '/api/services/{service_id}'),

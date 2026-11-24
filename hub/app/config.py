@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,100}$")
+_SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 
 DEFAULT_TRUSTED_CIDRS = [
     "127.0.0.0/8", "::1/128",
@@ -91,6 +92,18 @@ class Member(_Strict):
     # console (/api/uploads/...). The hub fetches it once and serves it at the
     # same /brand/seal/<id> (see console_source).
     seal_url: Optional[str] = None
+    # SHA-256 hex of the link token the console issued this member, which it
+    # presents to send transfers (POST /api/transfer). None: it cannot send.
+    link_token_hash: Optional[str] = None
+
+    @field_validator("link_token_hash")
+    @classmethod
+    def _token_hash(cls, v):
+        if v is None or v == "":
+            return None
+        if not _SHA256.match(v):
+            raise ValueError("link_token_hash must be 64 hex characters")
+        return v.lower()
 
     @field_validator("base_url", "public_url")
     @classmethod

@@ -336,7 +336,10 @@ class ConsoleApp:
         state = self.current  # read once: this request stays on it
         if scope["type"] == "http" and not state.snapshot.enabled:
             path = scope.get("path", "")
-            if path != "/health" and not path.startswith(("/static/", "/assets/")):
+            # Transfers are between members' staff, not residents: they work
+            # while the resident front door is still closed.
+            if path != "/health" and not path.startswith(("/static/", "/assets/")) \
+                    and path != "/api/transfer" and not path.startswith("/api/transfer/"):
                 return await self._closed(state, path, send)
         await state.app(scope, receive, send)
 

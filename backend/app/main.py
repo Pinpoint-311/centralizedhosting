@@ -640,6 +640,10 @@ app.include_router(resident_history.router, prefix="/api/resident-history", tags
 app.include_router(deploy_templates.router, prefix="/api/deploy-templates", tags=["Deployment Templates"])
 from app.api import regional as _regional  # noqa: E402
 app.include_router(_regional.router, prefix="/api/regional", tags=["Regional console"])
+# A member's side of its region (REGIONAL_ROLE=member): transfers through the
+# front door. Same prefix, no shared path; each router 404s off its own role.
+from app.api import regional_member as _regional_member  # noqa: E402
+app.include_router(_regional_member.router, prefix="/api/regional", tags=["Regional transfers"])
 
 # Mount uploads directory for serving uploaded files
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/project/uploads")

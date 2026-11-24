@@ -56,6 +56,7 @@ import {
     RotateCcw,
     Bot,
     Eye,
+    ArrowLeftRight,
 } from 'lucide-react';
 import { CommentCard, CommentEmptyState } from '../components/commentUI';
 import { Button, Card, Modal, Textarea, StatusBadge, Badge, Chip, RoleChip } from '../components/ui';
@@ -92,6 +93,9 @@ import PrintWorkOrder from '../components/PrintWorkOrder';
 import MatchedAssetCard from '../components/MatchedAssetCard';
 import { LocationContextSection } from '../components/LocationContextCard';
 import { useDialog } from '../components/DialogProvider';
+import { useRegionalRole } from '../hooks/useRegionalRole';
+import { SendToAgencyModal, TransferLines } from '../components/regional/Transfers';
+import type { TransferResult } from '../types';
 
 type View = 'dashboard' | 'active' | 'in_progress' | 'resolved' | 'statistics';
 
@@ -321,6 +325,10 @@ export default function StaffDashboard() {
 
     // Closed substatus state
     const [showClosedModal, setShowClosedModal] = useState(false);
+    // Transfers between agencies: member role only (docs/design/regional-transfers.md).
+    const isRegionalMember = useRegionalRole() === 'member';
+    const [showTransferModal, setShowTransferModal] = useState(false);
+    const [transferNotice, setTransferNotice] = useState<string | null>(null);
     const [woRefresh, setWoRefresh] = useState<{ busy: boolean; msg: string | null }>({ busy: false, msg: null });
     /* Which external records this request is linked to.
      *
@@ -975,6 +983,7 @@ export default function StaffDashboard() {
         }
     };
     useEffect(() => { setDetailCollapsed(false); setDetailSpacer(0); }, [selectedRequest?.service_request_id, isNarrowViewport]);
+    useEffect(() => { setTransferNotice(null); setShowTransferModal(false); }, [selectedRequest?.service_request_id]);
 
     // Lock body scroll when mobile overlay is open to prevent scroll bleed-through
     // Shares the Modal's counted lock, so closing a dialog over the overlay keeps it locked.
@@ -1200,6 +1209,17 @@ export default function StaffDashboard() {
         } finally {
             statusBusy.current = false;
         }
+    };
+
+    const handleTransferSent = async (result: TransferResult) => {
+        setShowTransferModal(false);
+        const msg = `Sent to ${result.agency} as ${result.service_request_id}`;
+        setTransferNotice(msg);
+        announce(msg);
+        setTimeout(() => setTransferNotice(cur => (cur === msg ? null : cur)), 8000);
+        if (!selectedRequest) return;
+        const fresh = await loadRequestDetail(selectedRequest.service_request_id);
+        if (fresh) setAllRequests(prev => prev.map(r => r.id === fresh.id ? fresh : r));
     };
 
     const handleCloseWithSubstatus = async () => {
@@ -3092,6 +3112,8 @@ export default function StaffDashboard() {
                                             </ul>
                                         )}
 
+                                        <TransferLines transfers={selectedRequest.transfers} />
+
                                         {/* Row 2: Status Actions - Compact on mobile */}
                                         {/* Which status the request is in was carried
                                             entirely by which of the three buttons had a
@@ -3106,6 +3128,24 @@ export default function StaffDashboard() {
                                             <button type="button" aria-pressed={selectedRequest.status === 'in_progress'} onClick={() => handleStatusChange('in_progress')} className={`flex-1 py-1.5 sm:py-2 px-2 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-all ${selectedRequest.status === 'in_progress' ? 'bg-gradient-to-r from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-500/30 ring-2 ring-white/20' : 'bg-white/5 border border-white/10 text-white/70 hover:bg-white/10 hover:text-white'}`}>In Progress</button>
                                             <button type="button" aria-pressed={selectedRequest.status === 'closed'} onClick={() => handleStatusChange('closed')} className={`flex-1 py-1.5 sm:py-2 px-2 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-all ${selectedRequest.status === 'closed' ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/30 ring-2 ring-white/20' : 'bg-white/5 border border-white/10 text-white/70 hover:bg-white/10 hover:text-white'}`}>Closed</button>
                                         </div>
+                                        {isRegionalMember && selectedRequest.status !== 'closed'
+                                            && !selectedRequest.transfers?.some(t => t.direction === 'out') && (
+                                            <div className="flex justify-end">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowTransferModal(true)}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white/70 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+                                                >
+                                                    <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                                    Send to another agency
+                                                </button>
+                                            </div>
+                                        )}
+                                        {transferNotice && (
+                                            <div role="status" className="text-[11px] text-white/60 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5">
+                                                {transferNotice}
+                                            </div>
+                                        )}
 
                                         {detailCollapsed && (
                                             <button
@@ -4465,6 +4505,14 @@ export default function StaffDashboard() {
 
 
             {/* Close Request Modal - Substatus Selection */}
+            {isRegionalMember && selectedRequest && (
+                <SendToAgencyModal
+                    isOpen={showTransferModal}
+                    onClose={() => setShowTransferModal(false)}
+                    requestId={selectedRequest.service_request_id}
+                    onSent={handleTransferSent}
+                />
+            )}
             < Modal isOpen={showClosedModal} onClose={() => setShowClosedModal(false)} title="Close Request" >
                 <div className="space-y-6">
                     {/* fieldset/legend — WCAG 1.3.1.

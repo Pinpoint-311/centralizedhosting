@@ -594,6 +594,10 @@ class ServiceRequestDetailResponse(ServiceRequestResponse):
     # snapshotted at intake with the layer's staff allowlist only. Staff detail
     # only -- never on a public or list schema. See app/services/gis_layers.py.
     gis_context: Optional[List[Dict[str, Any]]] = None
+    # Transfers to or from another member of the region, oldest first:
+    # [{direction: out|in, other_agency, other_request_id, other_tracking_url,
+    #   note, created_at}]. Computed per response from request_transfers.
+    transfers: Optional[List[Dict[str, Any]]] = None
 
 
 # ============ Manual Intake ============
