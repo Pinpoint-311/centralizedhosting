@@ -56,6 +56,7 @@ import {
     UserSearch,
     ChevronRight,
     FileText,
+    Wrench,
 } from 'lucide-react';
 import { Button, Modal, Input, Select, Badge, AccordionSection, Chip, RoleChip, StatusBadge, Checkbox } from '../components/ui';
 import { humanize } from '../utils/humanize';
@@ -69,6 +70,7 @@ import { categoryIconFor, DEFAULT_CATEGORY_ICON, isDefaultOrUnknownIcon, suggest
 import { usePageNavigation } from '../hooks/usePageNavigation';
 import ClientErrorPanel from '../components/ClientErrorPanel';
 import OperationsPanel from '../components/OperationsPanel';
+import { AccountEndChip, endDateInput, endDateToIso } from '../components/AccountEnd';
 import RoadListInput from '../components/RoadListInput';
 import AgencyReusePicker from '../components/AgencyReusePicker';
 import { combinedRoadList } from '../utils/agencyLibrary';
@@ -92,6 +94,7 @@ import BrandingSettings, { type BrandingForm } from '../components/BrandingSetti
 import RegionalMembers from '../components/regional/RegionalMembers';
 import RegionalAgreements from '../components/regional/RegionalAgreements';
 import RegionalFrontDoor from '../components/regional/RegionalFrontDoor';
+import RegionalOperations from '../components/regional/RegionalOperations';
 import { useRegionalRole } from '../hooks/useRegionalRole';
 
 // Options that belong to a feature module: an inset panel under the module's
@@ -121,10 +124,10 @@ export function formatSlaTarget(hours: number): string {
 // Category icons come from the shared municipal set in components/categoryIcons.ts.
 
 type Tab = 'branding' | 'users' | 'departments' | 'services' | 'integration' | 'system' | 'health' | 'compliance'
-    | 'members' | 'agreements' | 'frontdoor';
+    | 'members' | 'operations' | 'agreements' | 'frontdoor';
 const TABS: readonly Tab[] = ['branding', 'users', 'departments', 'services', 'integration', 'system', 'health', 'compliance'];
 /** The regional console (REGIONAL_ROLE=host) shows these and nothing else. */
-const HOST_TABS: readonly Tab[] = ['members', 'agreements', 'frontdoor', 'users', 'branding', 'health'];
+const HOST_TABS: readonly Tab[] = ['members', 'operations', 'agreements', 'frontdoor', 'users', 'branding', 'health'];
 
 /** The section a link asked for (`/admin#compliance`, the `/setup` redirect), else the first one. */
 function tabFromHash(tabs: readonly Tab[] = TABS, hash: string = typeof window !== 'undefined' ? window.location.hash.slice(1) : ''): Tab {
@@ -722,6 +725,7 @@ export default function AdminConsole() {
             health: 'System Health',
             compliance: 'Compliance',
             members: 'Members',
+            operations: 'Operations',
             agreements: 'Agreements',
             frontdoor: 'Front door',
         };
@@ -756,6 +760,7 @@ export default function AdminConsole() {
         role: 'staff' as 'staff' | 'admin',
         department_ids: [] as number[],
         send_invite: true,
+        expires_on: '',
     });
     // What happened to the last invite (created or resent), shown above the table.
     const [inviteNotice, setInviteNotice] = useState<{ message: string; ok: boolean } | null>(null);
@@ -775,6 +780,7 @@ export default function AdminConsole() {
         role: 'staff' as 'staff' | 'admin' | 'researcher',
         is_active: true,
         department_ids: [] as number[],
+        expires_on: '',
     });
 
     const openEditUser = (u: User) => {
@@ -786,6 +792,7 @@ export default function AdminConsole() {
             role: (u.role as 'staff' | 'admin' | 'researcher') || 'staff',
             is_active: (u as any).is_active !== false,
             department_ids: (u.departments || []).map(d => d.id),
+            expires_on: endDateInput(u.expires_at),
         });
     };
 
@@ -800,6 +807,10 @@ export default function AdminConsole() {
                 role: editUser.role,
                 is_active: editUser.is_active,
                 department_ids: editUser.department_ids,
+                // Only when changed: re-saving must not move a time the server set.
+                ...(editUser.expires_on !== endDateInput(editingUser.expires_at)
+                    ? { expires_at: endDateToIso(editUser.expires_on) }
+                    : {}),
             });
             setEditingUser(null);
             loadTabData();
@@ -1357,12 +1368,13 @@ export default function AdminConsole() {
                 full_name: newUser.full_name || undefined,
                 department_ids: newUser.department_ids.length > 0 ? newUser.department_ids : undefined,
                 send_invite: newUser.send_invite,
+                expires_at: endDateToIso(newUser.expires_on) ?? undefined,
             };
             const created = await api.createUser(userData);
             const message = inviteResultMessage(created.invite, created.email || newUser.email);
             setInviteNotice(message ? { message, ok: created.invite === 'queued' } : null);
             setShowUserModal(false);
-            setNewUser({ username: '', email: '', full_name: '', role: 'staff', department_ids: [], send_invite: true });
+            setNewUser({ username: '', email: '', full_name: '', role: 'staff', department_ids: [], send_invite: true, expires_on: '' });
             loadTabData();
         } catch (err: any) {
             console.error('Failed to create user:', err);
@@ -1752,7 +1764,7 @@ export default function AdminConsole() {
                                 <SidebarGroup
                                     title="Region"
                                     icon={Globe}
-                                    isActive={currentTab === 'members' || currentTab === 'agreements' || currentTab === 'frontdoor'}
+                                    isActive={currentTab === 'members' || currentTab === 'operations' || currentTab === 'agreements' || currentTab === 'frontdoor'}
                                     defaultOpen
                                 >
                                     <SidebarItem
@@ -1760,6 +1772,12 @@ export default function AdminConsole() {
                                         label="Members"
                                         isActive={currentTab === 'members'}
                                         onClick={() => { setCurrentTab('members'); setSidebarOpen(false); }}
+                                    />
+                                    <SidebarItem
+                                        icon={Wrench}
+                                        label="Operations"
+                                        isActive={currentTab === 'operations'}
+                                        onClick={() => { setCurrentTab('operations'); setSidebarOpen(false); }}
                                     />
                                     <SidebarItem
                                         icon={FileText}
@@ -2001,6 +2019,7 @@ export default function AdminConsole() {
 
                         {/* Regional console tabs (host role only) */}
                         {isHost && currentTab === 'members' && <RegionalMembers />}
+                        {isHost && currentTab === 'operations' && <RegionalOperations />}
                         {isHost && currentTab === 'agreements' && <RegionalAgreements />}
                         {isHost && currentTab === 'frontdoor' && <RegionalFrontDoor />}
 
@@ -2115,7 +2134,10 @@ export default function AdminConsole() {
                                                                 )}
                                                             </div>
                                                         </div>
-                                                        <RoleChip role={u.role} size="sm" />
+                                                        <div className="flex flex-col items-end gap-1 shrink-0">
+                                                            <RoleChip role={u.role} size="sm" />
+                                                            <AccountEndChip expiresAt={u.expires_at} />
+                                                        </div>
                                                     </div>
                                                     <div className="flex items-center justify-between gap-2">
                                                         <div className="flex flex-wrap gap-1 min-w-0">
@@ -2193,8 +2215,9 @@ export default function AdminConsole() {
                                                     </div>
 
                                                     {/* Role Badge */}
-                                                    <div className="col-span-2 flex justify-center">
+                                                    <div className="col-span-2 flex flex-col items-center gap-1">
                                                         <RoleChip role={u.role} size="sm" />
+                                                        <AccountEndChip expiresAt={u.expires_at} />
                                                     </div>
 
                                                     {/* Departments */}
@@ -3726,6 +3749,13 @@ export default function AdminConsole() {
                             ))}
                         </div>
                     </div>
+                    <Input
+                        label="End date"
+                        type="date"
+                        value={editUser.expires_on}
+                        onChange={(e) => setEditUser((p) => ({ ...p, expires_on: e.target.value }))}
+                        helperText="Optional. Sign-in stops after this day."
+                    />
                     {/* Deactivating rather than deleting is what a records system
                         wants: the person keeps their history and simply cannot
                         sign in. Deleting is still available on the row. */}
@@ -3808,6 +3838,14 @@ export default function AdminConsole() {
                             </div>
                         </div>
                     )}
+
+                    <Input
+                        label="End date"
+                        type="date"
+                        value={newUser.expires_on}
+                        onChange={(e) => setNewUser((p) => ({ ...p, expires_on: e.target.value }))}
+                        helperText="Optional. Sign-in stops after this day."
+                    />
 
                     <InviteCheckbox
                         checked={newUser.send_invite}

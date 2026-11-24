@@ -225,7 +225,8 @@ async def test_partnership_settings_and_write_only_token(h):
     async with h.client() as c:
         r = await c.get("/api/regional/partnership")
         assert r.json() == {"frontdoor_url": None, "has_link_token": False,
-                            "sends_transfers": False, "accepts_transfers": False}
+                            "sends_transfers": False, "accepts_transfers": False,
+                            "host_operations": False, "recovery_email": None}
         assert (await c.put("/api/regional/partnership", json={"frontdoor_url": "ftp://x"})).status_code == 422
         r = await c.put("/api/regional/partnership", json={"frontdoor_url": "https://region.example/",
                                                            "sends_transfers": True})

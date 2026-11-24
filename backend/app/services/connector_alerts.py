@@ -608,10 +608,15 @@ async def admin_emails(db) -> List[str]:
 
         from app.models import User
 
-        result = await db.execute(
-            select(User.email).where(User.role == "admin", User.is_active.is_(True))
-        )
-        return sorted({e for (e,) in result.all() if e})
+        from app.services import account_expiry
+
+        rows = (await db.execute(
+            select(User.id, User.email).where(User.role == "admin", User.is_active.is_(True))
+        )).all()
+        # An account past its end date is refused at sign-in; it is no longer
+        # an administrator to tell things to, even before the daily task runs.
+        ends = await account_expiry.read(db, [uid for uid, _ in rows])
+        return sorted({e for uid, e in rows if e and not account_expiry.has_passed(ends.get(uid))})
     except Exception as exc:
         logger.warning("[Health] could not list administrators: %s", str(exc)[:200])
         return []

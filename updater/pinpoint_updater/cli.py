@@ -17,12 +17,14 @@ from pinpoint_updater.config import DEFAULT_CONFIG_PATH, ConfigError, UpdaterCon
 from pinpoint_updater.engine import Engine, InstanceNotReady
 from pinpoint_updater.health import AppProbe, ProbeError
 from pinpoint_updater.lockfile import LockFileError, read_lock
-from pinpoint_updater.models import RunContext, StepResult
+from pinpoint_updater.models import RunContext, RunOutcome, StepResult
 from pinpoint_updater.redact import redact
 from pinpoint_updater.reporting import ConsoleReporter, JsonlReporter, MultiReporter
 from pinpoint_updater import release_report
+from pinpoint_updater.locking import InstanceLock
+from pinpoint_updater.regional import ENGINE_KINDS, KINDS, REFUSALS, RegionalOperationSource
 from pinpoint_updater.request_source import (CliRequestSource, HttpRequestSource, LostTrackMarker, RequestSource,
-                                             RequestSourceError)
+                                             RequestSourceError, TwoPersonApproval, UpgradeRequest)
 from pinpoint_updater.runner import Runner
 from pinpoint_updater.sources import ReleaseSource, SourceError, make_source
 
@@ -46,6 +48,8 @@ class Hooks:
     request_source: Optional[RequestSource] = None
     # Build the console source for `poll` (tests hand in a fake transport).
     http_source_factory: Optional[Callable[[UpdaterConfig], RequestSource]] = None
+    # Build the regional console source (config, per-instance channel source).
+    regional_source_factory: Optional[Callable[[UpdaterConfig, HttpRequestSource], RegionalOperationSource]] = None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -241,8 +245,9 @@ def _dispatch(args, cfg: UpdaterConfig, source: ReleaseSource, hooks: Hooks) -> 
         return _releases(args, cfg, source, hooks)
 
     if cmd == "poll":
-        if hooks.request_source is None and any(i.token_file for i in cfg.instances.values()):
+        if hooks.request_source is None and (cfg.regional or any(i.token_file for i in cfg.instances.values())):
             # An instance with a console token: claim and run what admins filed there.
+            # The regional operator reads members' grants through the same channel.
             requests = (hooks.http_source_factory or HttpRequestSource)(cfg)
         try:
             return _poll(args, cfg, source, hooks, requests)
@@ -414,15 +419,49 @@ def _poll(args, cfg, source, hooks, requests: RequestSource) -> int:
             # not stop the pass for the instances after it.
             summary[name], code = {"error": f"{exc.__class__.__name__}: {redact(str(exc))[:300]}"}, exitcodes.ERROR
         worst = max(worst, code)
+    if cfg.regional is not None and isinstance(requests, HttpRequestSource):
+        # After the per-instance channels: the host operator's queue.
+        try:
+            summary[REGIONAL_KEY], code = _poll_regional(args, cfg, source, hooks, requests)
+        except Exception as exc:
+            summary[REGIONAL_KEY], code = {"error": f"{exc.__class__.__name__}: {redact(str(exc))[:300]}"}, exitcodes.ERROR
+        worst = max(worst, code)
     _out(args, summary, lambda: [print(f"{n}: {json.dumps(redact(s), default=str)}") for n, s in summary.items()])
     return worst
+
+
+def _run_request(args, engine: Engine, requests: RequestSource, req: UpgradeRequest, approval) -> RunOutcome:
+    """Run one claimed request on its instance's engine, reporting to the
+    source it came from (an instance's console or the regional console)."""
+    base_reporter = engine.reporter
+    engine.approval = approval
+    engine.reporter = MultiReporter([LostTrackMarker(req), base_reporter, requests.reporter(req)])
+    run = RunContext(instance=req.instance, action=req.action, tag=req.tag, requested_by=req.requested_by,
+                     request_id=req.id, insecure=args.insecure_skip_verify)
+    try:
+        # Heartbeats renew the console's lease while long steps run.
+        with requests.heartbeat(req):
+            if req.action == "upgrade":
+                return engine.upgrade(run, req)
+            if req.action == "rollback":
+                return engine.rollback(run, req)
+            if req.action == "recovery_link":
+                return engine.recovery_link(run, req)
+            return engine.restart(run, req)
+    except (InstanceNotReady, LockFileError) as exc:
+        # Claimed but cannot act: say so to the console rather than
+        # leaving the request "claimed" forever.
+        outcome = RunOutcome("refused", f"{redact(str(exc))}; nothing changed")
+        engine.reporter.finished(run, outcome)
+        return outcome
+    finally:
+        engine.reporter = base_reporter
 
 
 def _poll_instance(args, cfg, source, hooks, requests: RequestSource, name: str) -> tuple[dict, int]:
     """One instance's share of a pass: (summary entry, worst exit code)."""
     worst = exitcodes.OK
     engine = _engine(args, cfg, source, hooks, name)
-    base_reporter = engine.reporter
     entry: dict = {"pending": 0, "ran": []}
     publish_error = _publish(args, cfg, source, hooks, requests, name, engine)
     if publish_error:
@@ -442,27 +481,7 @@ def _poll_instance(args, cfg, source, hooks, requests: RequestSource, name: str)
         except RequestSourceError as exc:
             entry.setdefault("errors", []).append(redact(str(exc)))
             continue
-        engine.approval = requests.approval_policy_for(req)
-        engine.reporter = MultiReporter([LostTrackMarker(req), base_reporter, requests.reporter(req)])
-        run = RunContext(instance=name, action=req.action, tag=req.tag, requested_by=req.requested_by,
-                         request_id=req.id, insecure=args.insecure_skip_verify)
-        try:
-            # Heartbeats renew the console's lease while long steps run.
-            with requests.heartbeat(req):
-                if req.action == "upgrade":
-                    outcome = engine.upgrade(run, req)
-                elif req.action == "rollback":
-                    outcome = engine.rollback(run, req)
-                else:
-                    outcome = engine.restart(run, req)
-        except (InstanceNotReady, LockFileError) as exc:
-            # Claimed but cannot act: say so to the console rather than
-            # leaving the request "claimed" forever.
-            from pinpoint_updater.models import RunOutcome
-            outcome = RunOutcome("refused", f"{redact(str(exc))}; nothing changed")
-            engine.reporter.finished(run, outcome)
-        finally:
-            engine.reporter = base_reporter
+        outcome = _run_request(args, engine, requests, req, requests.approval_policy_for(req))
         entry["ran"].append({"request": req.id, "action": req.action, "outcome": outcome.outcome,
                              **({"console_lost_track": True} if req.console_lost else {})})
         worst = max(worst, exitcodes.for_outcome(outcome.outcome))
@@ -474,3 +493,90 @@ def _poll_instance(args, cfg, source, hooks, requests: RequestSource, name: str)
     st = engine.status()
     entry.update({"health": st.get("health"), "drift": st.get("drift"), "error": st.get("error")})
     return entry, worst
+
+
+# Summary key of the regional pass; instance names cannot start with "_".
+REGIONAL_KEY = "_regional"
+
+
+def _regional_code(outcome: str) -> int:
+    return exitcodes.REFUSED if outcome in REFUSALS else exitcodes.for_outcome(outcome)
+
+
+def _poll_regional(args, cfg, source, hooks, members: HttpRequestSource) -> tuple[dict, int]:
+    """The host operator's share of a pass (docs/design/regional-operations.md),
+    one operation at a time:
+
+    1. find the instance whose member the operation names (none: refused,
+       ``unknown_member``);
+    2. an instance busy with its own run is left unclaimed for the next pass;
+    3. claim; ask the member's own channel for its grants;
+    4. upgrade/rollback/restart only with ``host_operations``
+       (``not_allowed``), recovery_link only with ``recovery_contact_set``
+       (``no_recovery_contact``); then the same engine path a console
+       request takes, reported to the regional console, under a heartbeat."""
+    factory = hooks.regional_source_factory or (lambda c, m: RegionalOperationSource(c, m))
+    regional = factory(cfg, members)
+    entry: dict = {"pending": 0, "ran": []}
+    worst = exitcodes.OK
+    try:
+        try:
+            ops = regional.operations()
+        except (RequestSourceError, ConfigError) as exc:
+            entry["request_error"] = redact(str(exc))
+            return entry, exitcodes.ERROR
+        entry["pending"] = len(ops)
+        for op in ops:
+            name = cfg.instance_for_member(op.member) if not op.invalid else None
+            if name is not None and not InstanceLock(cfg.instances[name].dir, name).available():
+                entry["ran"].append({"operation": op.id, "member": op.member, "outcome": "instance_busy"})
+                continue
+            try:
+                if not regional.claim_operation(op.id):
+                    entry["ran"].append({"operation": op.id, "outcome": "claimed_elsewhere"})
+                    continue
+            except RequestSourceError as exc:
+                entry.setdefault("errors", []).append(redact(str(exc)))
+                continue
+            outcome = _regional_operation(args, cfg, source, hooks, members, regional, op, name)
+            entry["ran"].append({"operation": op.id, "member": op.member, "kind": op.kind, "outcome": outcome.outcome,
+                                 **({"console_lost_track": True} if outcome.data.get("console") else {})})
+            worst = max(worst, _regional_code(outcome.outcome))
+    finally:
+        regional.close()
+    return entry, worst
+
+
+def _regional_operation(args, cfg, source, hooks, members, regional, op, name) -> RunOutcome:
+    """One claimed operation, from the grants check to the outcome."""
+    req = op.request(name or "")
+    run = RunContext(instance=name or REGIONAL_KEY, action=op.kind, tag=op.tag, requested_by=op.requested_by,
+                     request_id=op.id, insecure=args.insecure_skip_verify)
+    local = MultiReporter([JsonlReporter(cfg.log_dir), ConsoleReporter(quiet=args.json)])
+
+    def refuse(word: str, message: str) -> RunOutcome:
+        outcome = RunOutcome(word, message)
+        MultiReporter([LostTrackMarker(req), local, regional.reporter(req)]).finished(run, outcome)
+        return outcome
+
+    if op.invalid:
+        return refuse("invalid_request" if op.kind in KINDS else "unsupported", op.invalid)
+    if name is None:
+        return refuse("unknown_member", f"no instance on this host is member {op.member!r}")
+    with regional.heartbeat(req):
+        try:
+            grants = regional.grants(name)
+        except (RequestSourceError, ConfigError) as exc:
+            return refuse("grants_unavailable", f"could not read the member's grants: {redact(str(exc))[:300]}")
+    if op.kind in ENGINE_KINDS and not grants["host_operations"]:
+        return refuse("not_allowed", "the member has not allowed the host to operate this instance")
+    if op.kind == "recovery_link" and not grants["recovery_contact_set"]:
+        return refuse("no_recovery_contact", "the member has no recovery contact set")
+    engine = _engine(args, cfg, source, hooks, name)
+    # Two-person approval was enforced by the console; re-checked here over
+    # [requested_by, approved_by], and both names are recorded.
+    outcome = _run_request(args, engine, regional, req, TwoPersonApproval())
+    if op.kind != "recovery_link" and outcome.outcome not in REFUSALS:
+        # What runs may have changed: tell the member's own console now.
+        _publish(args, cfg, source, hooks, members, name, engine, force=True)
+    return outcome

@@ -83,6 +83,9 @@ class UserCreate(UserBase):
     # Email the new account an invitation to sign in. On by default: an account
     # nobody is told about is an account nobody uses.
     send_invite: bool = True
+    # The account's end date (a support account): refused after it, as if
+    # deactivated, and deactivated by a daily task. None: no end date.
+    expires_at: Optional[datetime] = None
 
 
 class UserUpdate(BaseModel):
@@ -95,6 +98,8 @@ class UserUpdate(BaseModel):
     # A column on User, used for staff SMS alerts, that was missing here -- so
     # a staff member's phone number could be set at creation and never changed.
     phone: Optional[str] = None
+    # End date; null clears it.
+    expires_at: Optional[datetime] = None
 
 
 class DepartmentBrief(BaseModel):
@@ -113,6 +118,7 @@ class UserResponse(UserBase):
     notification_preferences: Optional[Dict[str, bool]] = None
     phone: Optional[str] = None
     invited_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

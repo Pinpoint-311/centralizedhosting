@@ -16,6 +16,7 @@ from app.models import User
 import secrets as pysecrets
 
 from app.core.auth import (
+    account_available,
     create_session_token,
     decode_token,
     get_current_user,
@@ -514,7 +515,7 @@ async def use_bootstrap_token(
     result = await db.execute(select(User).where(User.id == token_data["user_id"]))
     user = result.scalar_one_or_none()
     
-    if not user or not user.is_active:
+    if not await account_available(db, user):
         raise HTTPException(status_code=401, detail="User not found or inactive")
     
     # Create JWT. Handed over in the HTML body below, never in a URL.
@@ -750,8 +751,8 @@ async def auth0_callback(
                 status_code=302
             )
         
-        if not user.is_active:
-            # Log failed attempt - account disabled
+        if not await account_available(db, user):
+            # Log failed attempt - account disabled (or past its end date)
             await AuditService.log_login_failed(
                 db=db,
                 username=user.username,
@@ -860,7 +861,7 @@ async def exchange_login_code(
     user = result.scalar_one_or_none()
     # Re-checked here: the account may have been disabled in the seconds
     # between the callback and the exchange.
-    if not user or not user.is_active:
+    if not await account_available(db, user):
         raise HTTPException(status_code=401, detail="Account is not available.")
     access_token = create_session_token(user, jti=claims.get("jti"))
     return {"access_token": access_token, "token_type": "bearer"}
@@ -967,7 +968,7 @@ async def redeem_onboarding_token(
 
     result = await db.execute(select(User).where(User.username == payload.get("sub")))
     user = result.scalar_one_or_none()
-    if not user or not user.is_active:
+    if not await account_available(db, user):
         raise HTTPException(status_code=401, detail="Onboarding account unavailable")
 
     # Burn the jti (single use), then issue a normal session token.

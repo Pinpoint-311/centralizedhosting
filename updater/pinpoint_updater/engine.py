@@ -12,6 +12,7 @@ migration leaves a schema the old version still serves (that is what
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
@@ -35,6 +36,19 @@ from pinpoint_updater.sources import ReleaseSource, ResolvedRelease, SourceError
 
 # confirm(preflight_steps) -> bool. Called after preflight, before anything changes.
 Confirm = Callable[[list[StepResult]], bool]
+
+
+RECOVERY_LINK_COMMAND = ["python", "-m", "app.cli.recovery_link"]
+_MASKED_RE = re.compile(r"^sent to [^\s@]*\*\*\*[^\s@]*@[A-Za-z0-9.-]+$")
+
+
+def masked_line(stdout: str) -> str:
+    """The recovery command's one result line, only if it is masked: the
+    member's recovery address is never handed to the host."""
+    lines = [ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]
+    if lines and len(lines[-1]) <= 200 and _MASKED_RE.match(lines[-1]):
+        return lines[-1]
+    return "sent (result line withheld: not in the expected masked form)"
 
 
 class InstanceNotReady(RuntimeError):
@@ -400,6 +414,43 @@ class Engine:
             if h.status == FAILED:
                 return self._finish(run, ERROR, f"{self.name} restarted but is not healthy: {h.detail}", out)
             return self._finish(run, SUCCEEDED, f"{self.name} restarted {services} on {current.version}", out)
+        finally:
+            self.lock.release()
+
+    # -- lockout recovery (regional host operator) ----------------------------------------
+
+    def recovery_link(self, run: RunContext, request: UpgradeRequest) -> RunOutcome:
+        """``python -m app.cli.recovery_link`` inside the RUNNING backend
+        (``compose exec -T``), under the instance lock. The command emails a
+        one-time sign-in link to the member's recovery contact and prints one
+        masked line (``sent to r***@example.org``). Only that line is recorded
+        or reported; anything else it printed, and its stderr, are dropped.
+        Exit 3 is the member's "no recovery contact"."""
+        self.require_files()
+        try:
+            self.lock.acquire()
+        except InstanceLocked as exc:
+            out: list[StepResult] = []
+            self._emit(run, out, StepResult("preflight", FAILED, str(exc)))
+            return self._finish(run, "locked", str(exc), out)
+        try:
+            out = []
+            ok, why = self.approval.check(request)
+            if not ok:
+                self._emit(run, out, StepResult("approval", FAILED, why))
+                return self._finish(run, "not_confirmed", f"{why}; nothing sent", out)
+            current = read_lock(self.instance.lock_path).current
+            t = Timer()
+            result = self.compose.exec(self.instance.backend_service, RECOVERY_LINK_COMMAND, current, timeout=120)
+            if result.returncode == 3:
+                self._emit(run, out, StepResult("recovery_link", FAILED, "no recovery contact", {}, t.elapsed()))
+                return self._finish(run, "no_recovery_contact", "the member has no recovery contact; nothing sent", out)
+            if not result.ok:
+                self._emit(run, out, StepResult("recovery_link", FAILED, f"exited {result.returncode}", {}, t.elapsed()))
+                return self._finish(run, ERROR, f"recovery_link exited {result.returncode}; check the backend", out)
+            line = masked_line(result.stdout)
+            self._emit(run, out, StepResult("recovery_link", OK, line, {}, t.elapsed()))
+            return self._finish(run, SUCCEEDED, line, out)
         finally:
             self.lock.release()
 

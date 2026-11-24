@@ -644,6 +644,10 @@ app.include_router(_regional.router, prefix="/api/regional", tags=["Regional con
 # front door. Same prefix, no shared path; each router 404s off its own role.
 from app.api import regional_member as _regional_member  # noqa: E402
 app.include_router(_regional_member.router, prefix="/api/regional", tags=["Regional transfers"])
+# The host operator's channel for hosting operations on the console
+# (docs/design/regional-operations.md): updater token, refused through a proxy.
+from app.api import regional_operator as _regional_operator  # noqa: E402
+app.include_router(_regional_operator.router, prefix="/api/internal/regional", tags=["Regional operator (host, internal)"])
 
 # Mount uploads directory for serving uploaded files
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/project/uploads")

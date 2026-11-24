@@ -506,39 +506,58 @@ async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Opti
     kind: created | needs_approval | finished (about request ``request_id``),
     or two_person_disabled (``actor`` turned the approval rule off), or
     security_release (the updater reported security release ``tag``). Runs
-    after the response (a BackgroundTask) or from the beat task, in its own
-    session, and sends one message per admin so one town's administrators are
-    not disclosed to each other.
+    after the response (a BackgroundTask) or from the beat task.
+    """
+    from app.models import UpdaterRelease, UpgradeRequest
+
+    async def compose(db, town, L):
+        if kind == "security_release":
+            rel = (await db.execute(select(UpdaterRelease).where(UpdaterRelease.tag == tag))).scalar_one_or_none()
+            if rel is None:
+                return None
+            from app.tasks.service_requests import _portal_url
+            return compose_release_email(rel, town=town, L=L, console_url=await _portal_url(db))
+        if kind == "two_person_disabled":
+            return compose_settings_email(actor or "an admin", town=town, L=L)
+        req = await db.get(UpgradeRequest, request_id)
+        return None if req is None else compose_email(kind, req, town=town, L=L)
+
+    sent = await email_admins(compose, what=f"{kind} {request_id or tag or ''}".strip())
+    if kind == "security_release" and sent is False:
+        # Nobody was told: forget the tag, so the updater's next report
+        # tries again instead of the release never being announced.
+        await _forget_announced(tag)
+
+
+async def email_admins(compose, *, to: Optional[Sequence[str]] = None, what: str = "message") -> Optional[bool]:
+    """Send one email to every active admin, or only to the addresses in
+    ``to``. Never raises.
+
+    ``compose(db, town, L)`` (async) answers ``(subject, blocks)`` in the
+    town's branded layout, or None to send nothing. Runs in its own session,
+    so it works after the response (a BackgroundTask), from a beat task or
+    from a command. One message per address, so one town's administrators are
+    not disclosed to each other. Returns None when nothing was attempted (no
+    message, no recipient, or an error before sending), else whether any send
+    succeeded.
     """
     try:
         from app.db.session import SessionLocal
-        from app.models import SystemSettings, UpdaterRelease, UpgradeRequest
+        from app.models import SystemSettings
         from app.services import email_layout as L
         from app.services.connector_alerts import admin_emails
 
         async with SessionLocal() as db:
-            req = rel = None
-            if kind == "security_release":
-                rel = (await db.execute(select(UpdaterRelease).where(UpdaterRelease.tag == tag))).scalar_one_or_none()
-                if rel is None:
-                    return
-            elif kind != "two_person_disabled":
-                req = await db.get(UpgradeRequest, request_id)
-                if req is None:
-                    return
-            recipients = await admin_emails(db)
-            if not recipients:
-                logger.warning("[Upgrades] no admin address to tell about %s %s", kind, request_id)
-                return
             town_row = (await db.execute(select(SystemSettings).order_by(SystemSettings.id).limit(1))).scalar_one_or_none()
             town = (town_row.township_name if town_row else None) or "Pinpoint 311"
-            if rel is not None:
-                from app.tasks.service_requests import _portal_url
-                subject, blocks = compose_release_email(rel, town=town, L=L, console_url=await _portal_url(db))
-            elif req is None:
-                subject, blocks = compose_settings_email(actor or "an admin", town=town, L=L)
-            else:
-                subject, blocks = compose_email(kind, req, town=town, L=L)
+            message = await compose(db, town, L)
+            if message is None:
+                return None
+            recipients = list(to) if to is not None else await admin_emails(db)
+            if not recipients:
+                logger.warning("[Upgrades] no admin address to tell about %s", what)
+                return None
+            subject, blocks = message
             body = L.build_email(subject=subject, township_name=town, blocks=blocks,
                                  logo_url=getattr(town_row, "logo_url", None),
                                  primary_color=getattr(town_row, "primary_color", None) or L.DEFAULT_BRAND)
@@ -556,13 +575,11 @@ async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Opti
                                         body_html=body["html"], body_text=body["text"])
                 sent_any = True
             except Exception as exc:
-                logger.warning("[Upgrades] could not send a request email: %s", str(exc)[:200])
-        if kind == "security_release" and not sent_any:
-            # Nobody was told: forget the tag, so the updater's next report
-            # tries again instead of the release never being announced.
-            await _forget_announced(tag)
+                logger.warning("[Upgrades] could not send an email: %s", type(exc).__name__)
+        return sent_any
     except Exception as exc:
-        logger.warning("[Upgrades] request email failed: %s", str(exc)[:300])
+        logger.warning("[Upgrades] email about %s failed: %s", what, type(exc).__name__)
+        return None
 
 
 def _notes_blocks(notes: str, L, limit: int = 3000) -> List[Dict[str, Any]]:

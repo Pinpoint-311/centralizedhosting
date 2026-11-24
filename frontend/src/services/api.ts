@@ -33,6 +33,8 @@ import {
     RegionalHubToken,
     RegionalPartnership,
     RegionalPartnershipUpdate,
+    RegionalOperation,
+    RegionalOperationInput,
     TransferTarget,
     TransferTargetService,
     TransferSendInput,
@@ -2097,6 +2099,26 @@ class ApiClient {
 
     async deleteRegionalMemberLinkToken(id: number): Promise<unknown> {
         return this.request<unknown>(`/regional/members/${id}/link-token`, { method: 'DELETE' });
+    }
+
+    // Regional operations (host role). docs/design/regional-operations.md
+    async getRegionalOperations(memberId?: number): Promise<RegionalOperation[]> {
+        const q = memberId ? `?member_id=${memberId}` : '';
+        return this.request<RegionalOperation[]>(`/regional/operations${q}`);
+    }
+
+    /** 409 while the member already has an open operation. */
+    async createRegionalOperation(data: RegionalOperationInput): Promise<RegionalOperation> {
+        return this.request<RegionalOperation>('/regional/operations', { method: 'POST', body: JSON.stringify(data) });
+    }
+
+    /** 409 `same_person` for the admin who requested it. */
+    async approveRegionalOperation(id: number): Promise<RegionalOperation> {
+        return this.request<RegionalOperation>(`/regional/operations/${id}/approve`, { method: 'POST' });
+    }
+
+    async cancelRegionalOperation(id: number): Promise<RegionalOperation> {
+        return this.request<RegionalOperation>(`/regional/operations/${id}/cancel`, { method: 'POST' });
     }
 
     // Transfers between agencies (member role). docs/design/regional-transfers.md

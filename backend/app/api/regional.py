@@ -20,7 +20,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, Response, UploadFile, status
+from fastapi import (APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Request, Response, UploadFile,
+                     status)
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_admin
 from app.db.session import get_db
 from app.services import regional as R
+from app.services import regional_operations as O
 from app.services.admin_audit import record_admin_action
 
 logger = logging.getLogger(__name__)
@@ -522,3 +524,153 @@ async def hub_config(db: AsyncSession = Depends(get_db), token=Depends(require_h
     body = R.build_hub_config(settings, members, _decrypt_or_none)
     return Response(content=json.dumps(body, default=str), media_type="application/json",
                     headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------------------
+# Hosting operations (docs/design/regional-operations.md)
+# ---------------------------------------------------------------------------
+
+class OperationIn(BaseModel):
+    member_id: int
+    kind: Literal["upgrade", "rollback", "restart", "recovery_link"]
+    tag: Optional[str] = Field(None, max_length=128, pattern=r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
+    reason: Optional[str] = Field(None, max_length=500)
+
+
+async def _operations_ready(db) -> None:
+    from app.db import schema_features
+
+    if not await schema_features.has(db, "regional_operations"):
+        raise HTTPException(status_code=503, detail="The database has not been migrated yet")
+
+
+async def _operation(db, operation_id: int):
+    from app.models import RegionalOperation
+
+    await _operations_ready(db)
+    await O.expire_stale(db, operation_id=operation_id)
+    row = await db.get(RegionalOperation, operation_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Operation not found")
+    return row
+
+
+async def _describe_operations(db, rows):
+    from app.models import RegionalMember, RegionalOperationStep
+
+    ids = [r.id for r in rows]
+    steps = {}
+    if ids:
+        for s in (await db.execute(select(RegionalOperationStep).where(
+                RegionalOperationStep.operation_id.in_(ids)).order_by(RegionalOperationStep.id))).scalars().all():
+            steps.setdefault(s.operation_id, []).append(s)
+    members = {m.id: m for m in (await db.execute(select(RegionalMember).where(
+        RegionalMember.id.in_({r.member_id for r in rows})))).scalars().all()} if rows else {}
+    return [O.describe(r, members.get(r.member_id), steps.get(r.id, [])) for r in rows]
+
+
+def _conflict(error: str, message: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"error": error, "message": message})
+
+
+@router.get("/operations")
+async def list_operations(member_id: Optional[int] = None, db: AsyncSession = Depends(get_db),
+                          admin=Depends(get_current_admin)):
+    from app.models import RegionalOperation
+
+    await _operations_ready(db)
+    await O.expire_stale(db)
+    q = select(RegionalOperation).order_by(RegionalOperation.id.desc()).limit(200)
+    if member_id is not None:
+        q = q.where(RegionalOperation.member_id == member_id)
+    return await _describe_operations(db, (await db.execute(q)).scalars().all())
+
+
+@router.post("/operations", status_code=status.HTTP_201_CREATED)
+async def create_operation(body: OperationIn, background: BackgroundTasks, db: AsyncSession = Depends(get_db),
+                           admin=Depends(get_current_admin)):
+    """Ask the host operator to act on one member. Runs only after a second
+    admin approves, and only where the member allows it."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models import RegionalOperation
+    from app.services.upgrades import actor_name
+
+    await _operations_ready(db)
+    member = await _member(db, body.member_id)
+    if member.kind != "member":
+        raise HTTPException(status_code=422, detail="Only members have an instance to operate")
+    if body.kind == "upgrade" and not body.tag:
+        raise HTTPException(status_code=422, detail="Name the release to upgrade to")
+    await O.expire_stale(db)
+    if (await db.execute(select(RegionalOperation.id).where(
+            RegionalOperation.member_id == member.id, RegionalOperation.status.in_(O.OPEN)))).first():
+        raise _conflict("operation_open", "This member already has an open operation. Wait for it or cancel it.")
+    row = RegionalOperation(member_id=member.id, kind=body.kind, tag=body.tag if body.kind == "upgrade" else None,
+                            reason=(body.reason or "").strip() or None, status=O.PENDING_APPROVAL,
+                            requested_by=actor_name(admin))
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError:  # another admin filed one at the same moment
+        await db.rollback()
+        raise _conflict("operation_open", "This member already has an open operation. Wait for it or cancel it.")
+    await db.refresh(row)
+    await _audit(db, admin, "regional_operation_requested", {
+        "operation_id": row.id, "member_id": member.id, "slug": member.slug, "kind": row.kind, "tag": row.tag})
+    background.add_task(O.notify_admins, "requested", row.id)
+    return O.describe(row, member, [])
+
+
+@router.post("/operations/{operation_id}/approve")
+async def approve_operation(operation_id: int, background: BackgroundTasks, db: AsyncSession = Depends(get_db),
+                            admin=Depends(get_current_admin)):
+    """A second admin's yes. Never the requester's own (409 same_person)."""
+    from sqlalchemy import update
+
+    from app.models import RegionalOperation
+    from app.services.upgrades import actor_name
+
+    row = await _operation(db, operation_id)
+    if row.status != O.PENDING_APPROVAL:
+        raise _conflict("not_pending", f"This operation is {row.status.replace('_', ' ')}, not waiting for approval")
+    who = actor_name(admin)
+    if who == row.requested_by:
+        await _audit(db, admin, "regional_operation_approval_refused", {"operation_id": row.id, "reason": "same_person"})
+        raise _conflict("same_person", "You asked for this. A different admin must approve it.")
+    result = await db.execute(update(RegionalOperation).where(
+        RegionalOperation.id == row.id, RegionalOperation.status == O.PENDING_APPROVAL).values(
+        status=O.APPROVED, approved_by=who).execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise _conflict("not_pending", "This operation changed while you were deciding. Refresh.")
+    await db.commit()
+    await db.refresh(row)
+    await _audit(db, admin, "regional_operation_approved", {
+        "operation_id": row.id, "member_id": row.member_id, "kind": row.kind, "tag": row.tag,
+        "requested_by": row.requested_by})
+    background.add_task(O.notify_admins, "approved", row.id)
+    return (await _describe_operations(db, [row]))[0]
+
+
+@router.post("/operations/{operation_id}/cancel")
+async def cancel_operation(operation_id: int, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Before the operator claims it. Stopping never needs a second person."""
+    from sqlalchemy import update
+
+    from app.models import RegionalOperation
+
+    row = await _operation(db, operation_id)
+    result = await db.execute(update(RegionalOperation).where(
+        RegionalOperation.id == row.id, RegionalOperation.status.in_(O.CANCELLABLE)).values(
+        status=O.CANCELLED, finished_at=O.now_utc()).execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        await db.refresh(row)
+        raise _conflict("not_cancellable", f"This operation is {row.status.replace('_', ' ')}; "
+                                           "only one the operator has not started can be cancelled")
+    await db.commit()
+    await db.refresh(row)
+    await _audit(db, admin, "regional_operation_cancelled", {"operation_id": row.id, "member_id": row.member_id,
+                                                             "kind": row.kind})
+    return (await _describe_operations(db, [row]))[0]

@@ -6,8 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 
 /**
  * The admin console in the regional role (REGIONAL_ROLE=host, read from
- * GET /api/system/config): exactly Members, Agreements, Front door, Users,
- * Branding and Health. Any other role, or none, is the usual console.
+ * GET /api/system/config): exactly Members, Operations, Agreements, Front door,
+ * Users, Branding and Health. Any other role, or none, is the usual console.
  */
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -74,11 +74,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('AdminConsole regional role', () => {
-    it('shows exactly the six console tabs in host role, starting on Members', async () => {
+    it('shows exactly the seven console tabs in host role, starting on Members', async () => {
         state.config = { regional_role: 'host' };
         await mount();
         await screen.findByRole('button', { name: 'Agreements' });
-        expect(await sidebarTabs()).toEqual(['Members', 'Agreements', 'Front door', 'Users', 'Branding', 'Health']);
+        expect(await sidebarTabs()).toEqual(['Members', 'Operations', 'Agreements', 'Front door', 'Users', 'Branding', 'Health']);
         expect(screen.getByRole('button', { name: 'Members' }).getAttribute('aria-current')).toBe('page');
         expect(screen.queryByRole('button', { name: /Staff Dashboard/ })).toBeNull();
     });
@@ -97,6 +97,19 @@ describe('AdminConsole regional role', () => {
             'System Settings', 'System Health', 'Compliance',
         ]);
         expect(screen.getByRole('button', { name: /Staff Dashboard/ })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Operations' })).toBeNull();
+    });
+
+    it.each([
+        ['member', { regional_role: 'member' }],
+        ['absent', {}],
+    ])('ignores an #operations link outside the host role (%s)', async (_name, config) => {
+        state.config = config;
+        window.location.hash = '#operations';
+        await mount();
+        await new Promise(r => setTimeout(r, 0));
+        expect(screen.getByRole('button', { name: 'Branding' }).getAttribute('aria-current')).toBe('page');
+        expect(screen.queryByRole('heading', { name: 'Operations' })).toBeNull();
     });
 
     it.each([

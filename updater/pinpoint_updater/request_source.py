@@ -206,6 +206,9 @@ class HttpRequestSource(RequestSource):
     """
 
     name = "http"
+    # Path prefix of the channel; RegionalOperationSource reuses this class
+    # with the regional console's prefix.
+    prefix = INTERNAL
 
     def __init__(self, config: "UpdaterConfig", *, transport: Optional[httpx.BaseTransport] = None,
                  timeout: float = 15.0, retries: int = 3, sleep=time.sleep,
@@ -243,20 +246,20 @@ class HttpRequestSource(RequestSource):
               ok: tuple[int, ...] = (200, 201)) -> httpx.Response:
         try:
             with self._lock:
-                resp = self._bounded(self._client(instance), method, f"{INTERNAL}{path}", json)
+                resp = self._bounded(self._client(instance), method, f"{self.prefix}{path}", json)
         except httpx.HTTPError as exc:
-            raise RequestSourceError(redact(f"{instance}: {method} {INTERNAL}{path} failed "
+            raise RequestSourceError(redact(f"{instance}: {method} {self.prefix}{path} failed "
                                             f"({exc.__class__.__name__}: {exc})")) from None
         if resp.status_code not in ok:
             body = redact((resp.text or "")[:300])
             if resp.status_code == 409 and path.rsplit("/", 1)[-1] in ("steps", "outcome", "heartbeat"):
-                raise ConsoleLostTrack(f"{instance}: {method} {INTERNAL}{path} answered 409: {body}")
+                raise ConsoleLostTrack(f"{instance}: {method} {self.prefix}{path} answered 409: {body}")
             hint = ""
             if resp.status_code == 401:
                 hint = " (token unknown or revoked: create a new one in the console and update token_file)"
-            elif resp.status_code == 404 and path == "/requests":
+            elif resp.status_code == 404 and path in ("/requests", "/operations"):
                 hint = " (is api_url the backend's loopback port, not Caddy?)"
-            raise RequestSourceError(f"{instance}: {method} {INTERNAL}{path} answered {resp.status_code}{hint}: {body}")
+            raise RequestSourceError(f"{instance}: {method} {self.prefix}{path} answered {resp.status_code}{hint}: {body}")
         return resp
 
     def _bounded(self, client: httpx.Client, method: str, url: str, json: Any) -> httpx.Response:
@@ -374,7 +377,7 @@ class HttpRequestSource(RequestSource):
         attempts = self.retries if kind == "outcome" else 1
         for attempt in range(attempts):
             try:
-                self._call(request.instance, "POST", f"/requests/{request.id}/{kind}", json=redact(payload))
+                self._call(self._channel(request), "POST", self._report_path(request, kind), json=redact(payload))
                 return
             except ConsoleLostTrack as exc:
                 self.lost(request, exc)
@@ -392,7 +395,14 @@ class HttpRequestSource(RequestSource):
         return Heartbeat(self, request, self.heartbeat_interval)
 
     def beat(self, request: UpgradeRequest) -> None:
-        self._call(request.instance, "POST", f"/requests/{request.id}/heartbeat")
+        self._call(self._channel(request), "POST", self._report_path(request, "heartbeat"))
+
+    def _channel(self, request: UpgradeRequest) -> str:
+        """Which client a request's reports go through (the instance's)."""
+        return request.instance
+
+    def _report_path(self, request: UpgradeRequest, kind: str) -> str:
+        return f"/requests/{request.id}/{kind}"
 
     def lost(self, request: UpgradeRequest, exc: Exception) -> None:
         if not request.console_lost:
@@ -409,7 +419,7 @@ class Heartbeat:
     exit whether the run finished or raised; a 409 marks the request lost and
     ends the beats; other errors are logged and retried on the next beat."""
 
-    def __init__(self, source: HttpRequestSource, request: UpgradeRequest, interval: Optional[float]):
+    def __init__(self, source: "HttpRequestSource", request: UpgradeRequest, interval: Optional[float]):
         self.source = source
         self.request = request
         self.interval = interval

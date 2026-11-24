@@ -46,7 +46,7 @@ async def get_current_user_optional(
     if not header.lower().startswith("bearer "):
         return None
     try:
-        from app.core.auth import decode_token, session_is_current
+        from app.core.auth import account_available, decode_token, session_is_current
 
         payload = decode_token(header.split(" ", 1)[1].strip())
         if payload.get("purpose"):
@@ -57,7 +57,7 @@ async def get_current_user_optional(
         user = (
             await db.execute(select(User).where(User.username == username))
         ).scalar_one_or_none()
-        if user is None or not user.is_active:
+        if not await account_available(db, user):
             return None
         if not session_is_current(payload, user):
             return None  # signed out / revoked: anonymous, same as get_current_user

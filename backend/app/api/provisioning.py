@@ -49,6 +49,53 @@ def require_provisioning_token(x_provisioning_token: str = Header(default="")) -
     return "orchestrator"
 
 
+async def find_or_create_admin(db, address: str, full_name: str = "Town Administrator"):
+    """The account for this address, made an active admin, or a new admin
+    with an unusable random password (caller commits). Returns (user, created)."""
+    email = address.strip().lower()
+    result = await db.execute(select(User).where(func.lower(User.email) == email))
+    admin_user = result.scalar_one_or_none()
+    if admin_user:
+        admin_user.role = "admin"
+        admin_user.is_active = True
+        return admin_user, False
+    username = email.split("@")[0][:80] or "admin"
+    # keep username unique if the prefix is taken
+    existing = await db.execute(select(User).where(User.username == username))
+    if existing.scalar_one_or_none():
+        username = f"{username}-{pysecrets.token_hex(3)}"
+    admin_user = User(
+        username=username,
+        email=email,
+        full_name=full_name,
+        role="admin",
+        is_active=True,
+        # random unusable password — the admin sets their own via the
+        # onboarding link, or signs in through SSO once configured
+        hashed_password=get_password_hash(pysecrets.token_urlsafe(32)),
+    )
+    db.add(admin_user)
+    return admin_user, True
+
+
+def make_onboarding_link(origin: str, user, hours: float) -> str:
+    """A one-time sign-in link for this account, valid for `hours`.
+
+    Single-purpose + single-use: get_current_user rejects purpose-bearing
+    tokens, so this link is only redeemable at /api/auth/onboarding/redeem
+    (which burns the jti).
+    """
+    token = create_access_token(
+        data={
+            "sub": user.username,
+            "purpose": "onboarding",
+            "jti": pysecrets.token_hex(16),
+        },
+        expires_delta=timedelta(hours=hours),
+    )
+    return f"{origin.rstrip('/')}/onboarding?token={token}"
+
+
 class BootstrapRequest(BaseModel):
     township_name: str = Field(min_length=1, max_length=200)
     domain: Optional[str] = None
@@ -75,46 +122,13 @@ async def bootstrap_township(
 
     admin_user = None
     if body.admin_email:
-        email = body.admin_email.strip().lower()
-        result = await db.execute(select(User).where(func.lower(User.email) == email))
-        admin_user = result.scalar_one_or_none()
-        if admin_user:
-            admin_user.role = "admin"
-            admin_user.is_active = True
-        else:
-            username = email.split("@")[0][:80] or "admin"
-            # keep username unique if the prefix is taken
-            existing = await db.execute(select(User).where(User.username == username))
-            if existing.scalar_one_or_none():
-                username = f"{username}-{pysecrets.token_hex(3)}"
-            admin_user = User(
-                username=username,
-                email=email,
-                full_name="Town Administrator",
-                role="admin",
-                is_active=True,
-                # random unusable password — the admin sets their own via the
-                # onboarding link, or signs in through SSO once configured
-                hashed_password=get_password_hash(pysecrets.token_urlsafe(32)),
-            )
-            db.add(admin_user)
+        admin_user, _created = await find_or_create_admin(db, body.admin_email)
     await db.commit()
 
     onboarding_link = None
     if admin_user:
-        # Single-purpose + single-use: get_current_user rejects purpose-bearing
-        # tokens, so this link is only redeemable at /api/auth/onboarding/redeem
-        # (which burns the jti).
-        token = create_access_token(
-            data={
-                "sub": admin_user.username,
-                "purpose": "onboarding",
-                "jti": pysecrets.token_hex(16),
-            },
-            expires_delta=timedelta(hours=ONBOARDING_LINK_TTL_HOURS),
-        )
         host = settings_row.custom_domain or "localhost"
-        onboarding_link = f"https://{host}/onboarding?token={token}"
+        onboarding_link = make_onboarding_link(f"https://{host}", admin_user, ONBOARDING_LINK_TTL_HOURS)
 
     await AuditService.log_event(
         db,

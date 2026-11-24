@@ -93,7 +93,9 @@ def test_no_demo_flag_is_read_anywhere():
 
 
 # A session token, or a code redeemable for one.
-MINTING_CALLS = {"create_access_token", "create_session_token", "issue_login_code"}
+# make_onboarding_link (app/api/provisioning.py) wraps create_access_token for
+# the one-time onboarding / recovery link.
+MINTING_CALLS = {"create_access_token", "create_session_token", "issue_login_code", "make_onboarding_link"}
 
 
 def _called_name(func):

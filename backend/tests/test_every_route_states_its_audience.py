@@ -175,5 +175,10 @@ def test_the_updater_channel_takes_only_the_updater_token():
     internal = [(m, r, role) for f, m, r, _fn, role in routes if f == "updater_internal.py"]
     assert internal, "the updater's internal routes are missing"
     assert all(role == "updater" for _m, _r, role in internal), internal
-    elsewhere = [(f, r) for f, _m, r, _fn, role in routes if role == "updater" and f != "updater_internal.py"]
+    # The regional console's operator channel (/api/internal/regional/*) is
+    # the same updater on the same token, deliberately.
+    operator = [(m, r, role) for f, m, r, _fn, role in routes if f == "regional_operator.py"]
+    assert operator and all(role == "updater" for _m, _r, role in operator), operator
+    elsewhere = [(f, r) for f, _m, r, _fn, role in routes
+                 if role == "updater" and f not in ("updater_internal.py", "regional_operator.py")]
     assert not elsewhere, elsewhere

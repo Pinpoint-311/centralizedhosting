@@ -29,6 +29,8 @@ TAG_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
 # Instance paths end up in a systemd drop-in (ReadWritePaths=) and in ACLs set
 # by root: no whitespace, newlines, '%' specifiers or other surprises.
 SAFE_PATH_RE = re.compile(r"^[A-Za-z0-9._/@+-]+$")
+# A member's slug in the regional console.
+MEMBER_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 
 DEFAULT_CONFIG_PATH = Path("/etc/pinpoint-updater/instances.yml")
 
@@ -196,6 +198,37 @@ class BackupConfig(_Strict):
     timeout: int = 3600
 
 
+class RegionalConfig(_Strict):
+    """The host operator's channel to the regional console (REGIONAL_ROLE=host):
+    operations the host's IT requested and a second person approved there.
+    ``console`` is the console BACKEND's loopback port; ``token_file`` holds an
+    updater token of that console (mode 0600, like the per-instance tokens)."""
+
+    console: str
+    token_file: Path
+
+    @field_validator("console")
+    @classmethod
+    def _loopback_console(cls, v: str) -> str:
+        parsed = urlparse(v)
+        if parsed.scheme not in ("http", "https") or not _is_loopback_host(parsed.hostname):
+            raise ValueError("regional.console must be a loopback URL (http://127.0.0.1:<port>)")
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username or parsed.password:
+            raise ValueError("regional.console is scheme://host:port only")
+        return v.rstrip("/")
+
+    @field_validator("token_file")
+    @classmethod
+    def _token_path(cls, v: Path) -> Path:
+        if not v.is_absolute() or not SAFE_PATH_RE.match(str(v)) or ".." in v.parts:
+            raise ValueError("regional.token_file must be an absolute path of letters, digits and . _ / @ + -")
+        return v
+
+    def token(self) -> Optional[str]:
+        """The console token, registered for redaction as it is read."""
+        return _read_secret_file(self.token_file)
+
+
 class InstanceConfig(_Strict):
     project: str
     dir: Path
@@ -217,6 +250,9 @@ class InstanceConfig(_Strict):
     # rollbacks always need an approver other than the requester, even if an
     # admin turns the setting off in the console. Unset: follow the console.
     require_two_person_approval: Optional[bool] = None
+    # The member slug this instance is in the regional console (default: the
+    # instance name). Only used with the top-level ``regional`` block.
+    member: Optional[str] = None
     backup: BackupConfig = Field(default_factory=BackupConfig)
     require_attestations: bool = False
 
@@ -274,6 +310,13 @@ class InstanceConfig(_Strict):
             raise ValueError("app_url and api_url must be loopback URLs (http://127.0.0.1:<port>)")
         return v.rstrip("/")
 
+    @field_validator("member")
+    @classmethod
+    def _member(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and not MEMBER_SLUG_RE.match(v):
+            raise ValueError("member must be a slug: lowercase letters, digits, '-', '_'")
+        return v
+
     @field_validator("backend_service", "worker_service", "frontend_service")
     @classmethod
     def _service(cls, v: str) -> str:
@@ -327,6 +370,8 @@ class UpdaterConfig(_Strict):
     # costs one loopback health call, not registry and cosign traffic. A run
     # that changed the instance forces a rebuild.
     release_refresh_seconds: int = Field(default=3600, ge=60)
+    # Host operator: operations from the regional console (see RegionalConfig).
+    regional: Optional[RegionalConfig] = None
 
     @field_validator("instances")
     @classmethod
@@ -345,6 +390,23 @@ class UpdaterConfig(_Strict):
             # the images the other starts with.
             raise ValueError("two instances share a release.lock; give each its own dir or lock_file")
         return v
+
+    @model_validator(mode="after")
+    def _members(self) -> "UpdaterConfig":
+        slugs = [self.member_of(n) for n in self.instances]
+        if len(set(slugs)) != len(slugs):
+            raise ValueError("two instances are the same regional member; give each its own member slug")
+        return self
+
+    def member_of(self, name: str) -> str:
+        """The regional member slug an instance answers to."""
+        return self.instances[name].member or name
+
+    def instance_for_member(self, slug: str) -> Optional[str]:
+        for name in self.instances:
+            if self.member_of(name) == slug:
+                return name
+        return None
 
     def instance(self, name: str) -> InstanceConfig:
         try:

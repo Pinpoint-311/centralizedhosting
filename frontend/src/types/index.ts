@@ -10,6 +10,8 @@ export interface User {
     departments?: { id: number; name: string }[];
     /** When an invite email was last sent to this account, if ever. */
     invited_at?: string | null;
+    /** The account stops working after this moment (support accounts). docs/design/regional-operations.md */
+    expires_at?: string | null;
 }
 
 /** What happened to the invite email when an account was created or an
@@ -26,6 +28,8 @@ export interface UserCreate {
     department_ids?: number[];
     /** Email the new account an invitation to sign in. Defaults to true on the server. */
     send_invite?: boolean;
+    /** Optional end date: sign-in is refused after it. */
+    expires_at?: string | null;
 }
 
 /** Everything an admin can change about an existing staff member.
@@ -43,6 +47,8 @@ export interface UserUpdate {
     is_active?: boolean;
     phone?: string;
     department_ids?: number[];
+    /** null clears the end date. */
+    expires_at?: string | null;
 }
 
 // Department types
@@ -832,6 +838,50 @@ export interface RegionalHubToken {
 }
 
 
+// ============ Regional operations (host role) ============
+// Shapes from docs/design/regional-operations.md.
+
+export type RegionalOperationKind = 'upgrade' | 'rollback' | 'restart' | 'recovery_link';
+
+export type RegionalOperationStatus =
+    'pending_approval' | 'approved' | 'running' | 'succeeded' | 'failed' | 'refused' | 'cancelled';
+
+export interface RegionalOperationStep {
+    id?: number;
+    at: string | null;
+    step: string;
+    status: 'ok' | 'failed' | 'info' | string;
+    detail: string | null;
+}
+
+export interface RegionalOperation {
+    id: number;
+    member_id: number;
+    /** The member's display name, when the server includes it. */
+    member_name?: string | null;
+    kind: RegionalOperationKind;
+    tag: string | null;
+    reason: string | null;
+    status: RegionalOperationStatus;
+    requested_by: string;
+    approved_by: string | null;
+    claimed_at: string | null;
+    lease_expires_at: string | null;
+    finished_at: string | null;
+    outcome: string | null;
+    message: string | null;
+    created_at: string | null;
+    updated_at: string | null;
+    steps?: RegionalOperationStep[];
+}
+
+export interface RegionalOperationInput {
+    member_id: number;
+    kind: RegionalOperationKind;
+    tag?: string | null;
+    reason?: string | null;
+}
+
 // ============ Transfers between agencies ============
 // Shapes from docs/design/regional-transfers.md.
 
@@ -841,10 +891,15 @@ export interface RegionalPartnership {
     has_link_token: boolean;
     sends_transfers: boolean;
     accepts_transfers: boolean;
+    /** "Host may operate": upgrade, roll back and restart at the host's request.
+     *  docs/design/regional-operations.md */
+    host_operations?: boolean;
+    /** Where a lockout-recovery link goes. Never sent to the host. */
+    recovery_email?: string | null;
 }
 
 export type RegionalPartnershipUpdate = Partial<Pick<RegionalPartnership,
-    'frontdoor_url' | 'sends_transfers' | 'accepts_transfers'>>;
+    'frontdoor_url' | 'sends_transfers' | 'accepts_transfers' | 'host_operations' | 'recovery_email'>>;
 
 /** A member that accepts transfers, as the front door lists it. */
 export interface TransferTarget {

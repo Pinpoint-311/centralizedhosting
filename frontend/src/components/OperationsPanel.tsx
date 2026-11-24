@@ -6,7 +6,7 @@ import {
     Cloud, Activity, AlertTriangle, Cpu
 } from 'lucide-react';
 import { Card, Button } from './ui';
-import { RequestStatusChip } from './VersionSwitcher';
+import { RequestStatusChip } from './UpgradeSteps';
 import type { UpdaterState, UpgradeRequestRecord } from '../services/upgradeTypes';
 import { ACTIVE_UPGRADE_STATUSES } from '../services/upgradeTypes';
 import api, { HealthDashboard, RunbookResult, ProactiveHealth, HealthCheck } from '../services/api';

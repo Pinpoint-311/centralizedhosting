@@ -7,11 +7,11 @@ import api from '../services/api';
 import {
     ACTIVE_UPGRADE_STATUSES, IN_FLIGHT_UPGRADE_STATUSES,
     type CurrentVersion, type UpdaterRelease, type UpdaterState, type UpdaterTokenRecord,
-    type UpgradeAction, type UpgradeRequestRecord, type UpgradeStatus,
+    type UpgradeAction, type UpgradeRequestRecord,
 } from '../services/upgradeTypes';
 import { useOptionalAnnounce } from './liveAnnounce';
-import { AccordionSection, Checkbox, Chip, Modal, statusTone, type ChipTone } from './ui';
-import { humanize } from '../utils/humanize';
+import { RequestStatusChip, StepList, statusLabel } from './UpgradeSteps';
+import { AccordionSection, Checkbox, Chip, Modal, type ChipTone } from './ui';
 import { safeHttpsUrl } from '../utils/safeUrl';
 
 /**
@@ -33,23 +33,7 @@ export const INSTALL_DOCS_URL = 'https://github.com/Pinpoint-311/Pinpoint-311/bl
 export const CONNECT_DOCS_URL = 'https://github.com/Pinpoint-311/Pinpoint-311/blob/main/docs/RELEASES.md#connecting-the-host-updater';
 const POLL_MS = 5000;
 
-const STATUS_WORDS: Record<UpgradeStatus, { label: string; tone: ChipTone }> = {
-    pending_approval: { label: 'Waiting for approval', tone: 'warning' },
-    approved: { label: 'Approved, waiting for the updater', tone: 'info' },
-    claimed: { label: 'Starting', tone: 'warning' },
-    running: { label: 'Running', tone: 'warning' },
-    succeeded: { label: 'Succeeded', tone: 'success' },
-    failed: { label: 'Failed', tone: 'danger' },
-    rolled_back: { label: 'Rolled back', tone: 'danger' },
-    needs_approval: { label: 'On hold: destructive migration', tone: 'warning' },
-    cancelled: { label: 'Cancelled', tone: 'neutral' },
-    refused: { label: 'Refused', tone: 'danger' },
-};
-
-export function RequestStatusChip({ status }: { status: UpgradeStatus }) {
-    const s = STATUS_WORDS[status] ?? { label: humanize(status), tone: statusTone(status) };
-    return <Chip tone={s.tone}>{s.label}</Chip>;
-}
+export { RequestStatusChip };
 
 const describe = (r: Pick<UpgradeRequestRecord, 'action' | 'target_tag'>) =>
     r.action === 'upgrade' ? `Upgrade to ${r.target_tag}`
@@ -86,26 +70,6 @@ function ReleaseChips({ r }: { r: UpdaterRelease }) {
             {r.prerelease && <Chip tone="accent">Pre-release</Chip>}
             {r.current && <Chip tone="info">Running now</Chip>}
         </div>
-    );
-}
-
-function StepList({ steps, live }: { steps: UpgradeRequestRecord['steps']; live?: boolean }) {
-    if (!steps || steps.length === 0) {
-        return <p className="text-xs text-white/50">{live ? 'Waiting for the updater to report its first step…' : 'No steps were reported.'}</p>;
-    }
-    return (
-        <ol className="space-y-1.5" aria-label="Updater steps">
-            {steps.map((s, i) => (
-                <li key={`${s.step}-${i}`} className="flex items-start gap-2 text-xs">
-                    <Chip tone={statusTone(s.status === 'ok' ? 'succeeded' : s.status)}>{humanize(s.status)}</Chip>
-                    <div className="min-w-0">
-                        <span className="font-medium text-white/85">{humanize(s.step)}</span>
-                        {s.at && <span className="text-white/40 ml-2">{new Date(s.at).toLocaleTimeString()}</span>}
-                        {s.detail && <p className="text-white/55 break-words whitespace-pre-line mt-0.5">{s.detail}</p>}
-                    </div>
-                </li>
-            ))}
-        </ol>
     );
 }
 
@@ -293,7 +257,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
     useEffect(() => {
         const key = active ? `${active.id}:${active.status}` : null;
         if (lastStatus.current && key && lastStatus.current !== key && active) {
-            announce(`${describe(active)}: ${STATUS_WORDS[active.status]?.label ?? active.status}.`);
+            announce(`${describe(active)}: ${statusLabel(active.status)}.`);
         }
         lastStatus.current = key;
     }, [active, announce]);

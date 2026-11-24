@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 import { ArrowLeftRight, KeyRound } from 'lucide-react';
 
 import { api } from '../../services/api';
@@ -13,6 +13,10 @@ import { ErrorNote, errorText } from './shared';
  * door, for transfers between agencies. docs/design/regional-transfers.md
  *
  * Sits beside the Open311 keys because the front door's key is issued there.
+ *
+ * Also what the host may do here (docs/design/regional-operations.md): the
+ * "Host may operate" switch and the lockout-recovery contact, which stays on
+ * this instance and is never sent to the host.
  */
 export default function RegionalPartnership() {
     const dialog = useDialog();
@@ -21,6 +25,8 @@ export default function RegionalPartnership() {
     const [error, setError] = useState<string | null>(null);
     const [url, setUrl] = useState('');
     const [token, setToken] = useState('');
+    const [recovery, setRecovery] = useState('');
+    const hostHintId = useId();
     const [busy, setBusy] = useState(false);
 
     const load = useCallback(async () => {
@@ -29,6 +35,7 @@ export default function RegionalPartnership() {
             const p = await api.getRegionalPartnership();
             setData(p);
             setUrl(p.frontdoor_url || '');
+            setRecovery(p.recovery_email || '');
         } catch (err) {
             setError(errorText(err, 'Could not load'));
         } finally {
@@ -45,9 +52,11 @@ export default function RegionalPartnership() {
             const p = await api.updateRegionalPartnership(patch);
             setData(p);
             setUrl(p.frontdoor_url || '');
+            setRecovery(p.recovery_email || '');
         } catch (err) {
             setError(errorText(err, 'Could not save'));
             setUrl(data?.frontdoor_url || '');
+            setRecovery(data?.recovery_email || '');
         } finally {
             setBusy(false);
         }
@@ -57,6 +66,16 @@ export default function RegionalPartnership() {
         const next = url.trim();
         if (!data || next === (data.frontdoor_url || '')) return;
         save({ frontdoor_url: next || null });
+    };
+
+    const saveRecovery = () => {
+        const next = recovery.trim();
+        if (!data || next === (data.recovery_email || '')) return;
+        if (next && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)) {
+            setError('Enter an email address');
+            return;
+        }
+        save({ recovery_email: next || null });
     };
 
     const saveToken = async () => {
@@ -100,7 +119,7 @@ export default function RegionalPartnership() {
     return (
         <AccordionSection
             title="Regional partnership"
-            subtitle="Transfers between agencies"
+            subtitle="Transfers and hosting"
             icon={ArrowLeftRight}
             iconClassName="text-primary-300"
             badge={data ? <Chip tone={linked ? 'success' : 'neutral'}>{linked ? 'Linked' : 'Not linked'}</Chip> : undefined}
@@ -175,6 +194,37 @@ export default function RegionalPartnership() {
                                 onChange={() => save({ accepts_transfers: !data.accepts_transfers })}
                             />
                         </div>
+
+                        <div className="flex items-center justify-between gap-4 rounded-lg bg-white/5 p-4">
+                            <span className="min-w-0">
+                                <span className="block text-sm font-medium text-white" aria-hidden="true">Host may operate</span>
+                                <span id={hostHintId} className="block text-xs text-white/50">Upgrade, roll back, restart</span>
+                            </span>
+                            <Switch
+                                label="Host may operate"
+                                aria-describedby={hostHintId}
+                                on={!!data.host_operations}
+                                busy={busy}
+                                disabled={busy}
+                                onChange={() => save({ host_operations: !data.host_operations })}
+                            />
+                        </div>
+                        <form
+                            onSubmit={(e: React.FormEvent) => { e.preventDefault(); saveRecovery(); }}
+                            noValidate
+                        >
+                            <Input
+                                label="Recovery contact"
+                                type="email"
+                                placeholder="name@example.org"
+                                helperText="For lockout recovery. Not shared with the host."
+                                value={recovery}
+                                onChange={e => setRecovery(e.target.value)}
+                                onBlur={saveRecovery}
+                                disabled={busy}
+                                autoComplete="off"
+                            />
+                        </form>
                     </>
                 )}
             </div>

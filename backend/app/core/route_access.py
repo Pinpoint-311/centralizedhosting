@@ -68,6 +68,16 @@ _VERIFIED_IN_HANDLER = {
 }
 
 
+# Updater-token routes that answer only on one regional role (404 elsewhere).
+_REGIONAL_CHANNEL = {
+    **{name: (DESCRIPTIONS[UPDATER] + " Regional console only (REGIONAL_ROLE=host): the host operator's "
+              "queue of approved hosting operations.")
+       for name in ("operator_operations", "operator_claim", "operator_heartbeat", "operator_step",
+                    "operator_outcome")},
+    "regional_grants": DESCRIPTIONS[UPDATER] + " Regional member only (REGIONAL_ROLE=member): two switches.",
+}
+
+
 def _dependency_names(dependant) -> Iterable[str]:
     for dep in dependant.dependencies:
         if dep.call is not None:
@@ -100,5 +110,6 @@ def route_access(route) -> str:
 
 def access_note(route) -> str:
     """One sentence for humans: who may call this route."""
-    special: Optional[str] = _VERIFIED_IN_HANDLER.get(route.endpoint.__name__)
+    special: Optional[str] = (_VERIFIED_IN_HANDLER.get(route.endpoint.__name__)
+                              or _REGIONAL_CHANNEL.get(route.endpoint.__name__))
     return special or DESCRIPTIONS[route_access(route)]

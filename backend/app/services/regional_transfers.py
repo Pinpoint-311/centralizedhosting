@@ -32,15 +32,55 @@ def is_member() -> bool:
     return get_settings().regional_role == "member"
 
 
+# Columns a later migration added to regional_partnership, not mapped by the
+# ORM (models.RegionalPartnership): read and written here once they exist.
+GRANT_FIELDS = ("host_operations", "recovery_email")
+
+
 async def read_partnership(db):
-    """The one regional_partnership row, or None (none yet, or not migrated)."""
+    """The one regional_partnership row, or None (none yet, or not migrated).
+    The row carries host_operations and recovery_email as plain attributes
+    (False and None before the migration that adds them)."""
     from app.db import schema_features
     from app.models import RegionalPartnership
 
     if not await schema_features.has(db, "regional_partnership"):
         return None
-    return (await db.execute(
+    row = (await db.execute(
         select(RegionalPartnership).order_by(RegionalPartnership.id).limit(1))).scalar_one_or_none()
+    if row is not None:
+        values = (False, None)
+        if await grants_ready(db):
+            t = RegionalPartnership.__table__
+            values = (await db.execute(select(t.c.host_operations, t.c.recovery_email)
+                                       .where(t.c.id == row.id))).one()
+        vars(row)["host_operations"], vars(row)["recovery_email"] = bool(values[0]), values[1]
+    return row
+
+
+async def grants_ready(db) -> bool:
+    from app.db import schema_features
+
+    return await schema_features.has(db, "regional_partnership", "recovery_email")
+
+
+async def write_grants(db, row, **values) -> None:
+    """Store host_operations / recovery_email on the row (caller commits)."""
+    from sqlalchemy import update
+
+    from app.models import RegionalPartnership
+
+    t = RegionalPartnership.__table__
+    await db.execute(update(t).where(t.c.id == row.id).values(**values))
+    vars(row).update(values)
+
+
+def mask_email(address: Optional[str]) -> Optional[str]:
+    """r***@example.org: enough to recognise, not to read off a screen."""
+    if not address or "@" not in address:
+        return None
+    local, _, domain = address.partition("@")
+    return f"{local[:1]}***@{domain}"
 
 
 async def accepts_transfers(db) -> bool:

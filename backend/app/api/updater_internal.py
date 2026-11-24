@@ -399,3 +399,23 @@ async def publish_releases(body: ReleasesReport, background: BackgroundTasks, db
                          (U.clean_release_type(r.release_type) for r in body.releases if r.tag == tag), None)})
         background.add_task(U.notify_admins, "security_release", tag=tag)
     return {"ok": True, "stored": len(seen), "announced": announce}
+
+
+def _require_member() -> None:
+    from app.services import regional_transfers as T
+
+    if not T.is_member():
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+@router.get("/grants", dependencies=[Depends(_require_member)])
+async def regional_grants(db: AsyncSession = Depends(get_db), token=Depends(require_updater_token)):
+    """What this town lets its regional host do (docs/design/regional-operations.md).
+    The host operator asks before every host operation. A regional member
+    only (404 elsewhere, before the token is looked at); the recovery address
+    itself never leaves."""
+    from app.services import regional_transfers as T
+
+    row = await T.read_partnership(db)
+    return {"host_operations": bool(row and row.host_operations),
+            "recovery_contact_set": bool(row and row.recovery_email)}

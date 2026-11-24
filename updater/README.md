@@ -261,6 +261,44 @@ redaction, sent only as a bearer header, and redirects are never followed.
 
 Setup: [docs/RELEASES.md, "Connecting the host updater"](../docs/RELEASES.md#connecting-the-host-updater).
 
+## Regional host operator
+
+A host agency that runs its members' instances can let its regional console
+(`REGIONAL_ROLE=host`) queue operations for this updater
+([docs/design/regional-operations.md](../docs/design/regional-operations.md)):
+
+```yaml
+regional:
+  console: http://127.0.0.1:58018                # the console BACKEND, loopback
+  token_file: /etc/pinpoint-updater/regional.token   # an updater token of that console, mode 600
+instances:
+  town:
+    member: town-slug        # the member's slug in the console (default: the instance name)
+    token_file: updater.token  # required: the member's grants are read with it
+    ...
+```
+
+Each `poll`, after the per-instance channels, the updater reads the console's
+approved operations (`/api/internal/regional/*`, `RegionalOperationSource` in
+`pinpoint_updater/regional.py`), one at a time:
+
+- no instance is that member: claimed and refused (`unknown_member`);
+- the instance is busy with its own run: left unclaimed for the next pass;
+- otherwise claimed, then the member's own channel is asked
+  (`GET /api/internal/updater/grants`). `upgrade`, `rollback` and `restart`
+  run only with `host_operations` (else `not_allowed`), through the same
+  engine path as a console request, with both the requester and the approver
+  recorded (`TwoPersonApproval`). `recovery_link` runs only with
+  `recovery_contact_set` (else `no_recovery_contact`):
+  `docker compose exec -T backend python -m app.cli.recovery_link` in the
+  running backend; only its masked `sent to r***@…` line is logged or
+  reported.
+
+Steps and the outcome go to the console, with a heartbeat while it runs. An
+unreachable console is reported in the summary (`_regional`) and never stops
+the per-instance channels. `doctor` checks the token file and that the console
+answers.
+
 ## Development
 
 ```bash

@@ -253,6 +253,12 @@ def doctor(config_path: Path, *, probe: Optional[Callable[[str], int]] = None,
             checks.append(Check(f"{name}: console token", True, "none: upgrades from the command line only"))
         writable = os.access(inst.dir, os.W_OK) if os.geteuid() != 0 else True
         checks.append(Check(f"{name}: writable dir", writable, str(inst.dir)))
+        if cfg.regional is not None and not inst.token_path:
+            checks.append(Check(f"{name}: regional grants", False,
+                                "no token_file: the member's grants cannot be read, so host operations are refused"))
+
+    if cfg.regional is not None:
+        checks.extend(_regional_checks(cfg.regional, probe))
 
     if systemctl is not None or which("systemctl"):
         run = systemctl or (lambda a: subprocess.run(["systemctl", *a], capture_output=True, text=True).stdout)
@@ -263,6 +269,29 @@ def doctor(config_path: Path, *, probe: Optional[Callable[[str], int]] = None,
             checks.append(Check("systemd paths", DROPIN_PATH.read_text() == want,
                                 "matches instances.yml" if DROPIN_PATH.read_text() == want
                                 else "out of date: re-run add-instance"))
+    return checks
+
+
+def _regional_checks(regional, probe: Callable[[str], int]) -> list[Check]:
+    """The host operator's console: its token file and that it answers."""
+    checks: list[Check] = []
+    path = regional.token_file
+    if not path.is_file():
+        checks.append(Check("regional: console token", False, f"{path} missing"))
+    else:
+        owner, mode = _owner_mode(path)
+        try:
+            readable = bool(regional.token())
+        except ConfigError:
+            readable = False
+        ok = readable and owner == SERVICE_USER and mode & 0o077 == 0
+        checks.append(Check("regional: console token", ok, f"{path} owner {owner}, mode {mode:o}"
+                            + ("" if ok else f" (want readable, non-empty, {SERVICE_USER}, 600)")))
+    try:
+        code = probe(f"{regional.console}/api/health/quick")
+        checks.append(Check("regional: console", code == 200, f"{regional.console} answered {code}"))
+    except Exception as exc:
+        checks.append(Check("regional: console", False, f"{regional.console} unreachable ({exc.__class__.__name__})"))
     return checks
 
 

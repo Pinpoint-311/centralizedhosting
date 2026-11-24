@@ -18,7 +18,7 @@ vi.mock('../DialogProvider', () => ({ useDialog: () => dialog }));
 
 import RegionalPartnership from './RegionalPartnership';
 
-const base = { frontdoor_url: null, has_link_token: false, sends_transfers: false, accepts_transfers: false };
+const base = { frontdoor_url: null, has_link_token: false, sends_transfers: false, accepts_transfers: false, host_operations: false, recovery_email: null };
 
 async function open() {
     render(<RegionalPartnership />);
@@ -81,5 +81,40 @@ describe('RegionalPartnership', () => {
         await open();
         await userEvent.click(screen.getByRole('switch', { name: 'Accept transfers' }));
         expect((await screen.findByRole('alert')).textContent).toContain('Not allowed');
+    });
+
+    it('turns "Host may operate" on with its own switch', async () => {
+        api.updateRegionalPartnership.mockResolvedValue({ ...base, host_operations: true });
+        await open();
+        const sw = screen.getByRole('switch', { name: 'Host may operate' });
+        expect(sw.getAttribute('aria-checked')).toBe('false');
+        expect(document.getElementById(sw.getAttribute('aria-describedby') || '')?.textContent).toBe('Upgrade, roll back, restart');
+        await userEvent.click(sw);
+        await waitFor(() => expect(api.updateRegionalPartnership).toHaveBeenCalledWith({ host_operations: true }));
+        await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    });
+
+    it('saves the recovery contact on leaving the field, and clears it', async () => {
+        api.updateRegionalPartnership.mockResolvedValue({ ...base, recovery_email: 'it@member.example' });
+        await open();
+        const field = screen.getByLabelText('Recovery contact') as HTMLInputElement;
+        expect(field.type).toBe('email');
+        await userEvent.type(field, 'it@member.example');
+        fireEvent.blur(field);
+        await waitFor(() => expect(api.updateRegionalPartnership).toHaveBeenCalledWith({ recovery_email: 'it@member.example' }));
+
+        api.updateRegionalPartnership.mockResolvedValue({ ...base });
+        await userEvent.clear(field);
+        fireEvent.blur(field);
+        await waitFor(() => expect(api.updateRegionalPartnership).toHaveBeenLastCalledWith({ recovery_email: null }));
+    });
+
+    it('does not send a recovery contact that is not an email address', async () => {
+        await open();
+        const field = screen.getByLabelText('Recovery contact');
+        await userEvent.type(field, 'not an address');
+        fireEvent.blur(field);
+        expect((await screen.findByRole('alert')).textContent).toContain('Enter an email address');
+        expect(api.updateRegionalPartnership).not.toHaveBeenCalled();
     });
 });

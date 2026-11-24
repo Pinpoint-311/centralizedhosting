@@ -534,6 +534,13 @@ def test_route_access_labels_the_updater_channel():
         ("POST", "/api/internal/updater/requests/{request_id}/outcome"),
         ("POST", "/api/internal/updater/requests/{request_id}/heartbeat"),
         ("PUT", "/api/internal/updater/releases"),
+        # Regional hosting operations (tests/test_regional_operations.py).
+        ("GET", "/api/internal/updater/grants"),
+        ("GET", "/api/internal/regional/operations"),
+        ("POST", "/api/internal/regional/operations/{operation_id}/claim"),
+        ("POST", "/api/internal/regional/operations/{operation_id}/heartbeat"),
+        ("POST", "/api/internal/regional/operations/{operation_id}/steps"),
+        ("POST", "/api/internal/regional/operations/{operation_id}/outcome"),
     }
     assert all(route_access(r) == UPDATER for r in internal)
     assert "updater token" in access_note(internal[0]).lower()

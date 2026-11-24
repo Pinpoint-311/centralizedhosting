@@ -85,7 +85,8 @@ celery_app = Celery(
     backend=settings.redis_url,
     include=["app.tasks.service_requests", "app.tasks.integrations", "app.tasks.road_data",
              "app.tasks.storage", "app.tasks.connector_checks", "app.tasks.upgrades",
-             "app.tasks.critical_facilities", "app.tasks.staff_invites", "app.tasks.arcgis_sync"]
+             "app.tasks.critical_facilities", "app.tasks.staff_invites", "app.tasks.arcgis_sync",
+             "app.tasks.accounts"]
 )
 
 celery_app.conf.update(
@@ -121,6 +122,12 @@ celery_app.conf.update(
         "upgrade-request-lease": {
             "task": "app.tasks.upgrades.expire_stale_upgrade_requests",
             "schedule": 60 * 5,
+        },
+        # Accounts past their end date (users.expires_at) are deactivated and
+        # audited (app/tasks/accounts.py). Sign-in already refuses them.
+        "daily-account-expiry": {
+            "task": "app.tasks.accounts.deactivate_expired_accounts",
+            "schedule": crontab(hour=0, minute=15),
         },
         # Proactive health scan: warn admins by email before something fails
         # (disk/memory/connections/backup staleness), every 15 minutes.

@@ -19,8 +19,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,11 +59,20 @@ class PartnershipIn(BaseModel):
     frontdoor_url: Optional[str] = Field(None, max_length=500)
     sends_transfers: Optional[bool] = None
     accepts_transfers: Optional[bool] = None
+    # "Host may operate" and the lockout-recovery contact
+    # (docs/design/regional-operations.md). Null or "" clears the contact.
+    host_operations: Optional[bool] = None
+    recovery_email: Optional[EmailStr] = None
 
     @field_validator("frontdoor_url")
     @classmethod
     def _url(cls, v):
         return _http_url(v) if v is not None else v
+
+    @field_validator("recovery_email", mode="before")
+    @classmethod
+    def _email(cls, v):
+        return (v.strip().lower() or None) if isinstance(v, str) else v
 
 
 class LinkTokenIn(BaseModel):
@@ -74,7 +83,9 @@ def _describe(row) -> dict:
     return {"frontdoor_url": row.frontdoor_url if row else None,
             "has_link_token": bool(row and row.link_token_encrypted),
             "sends_transfers": bool(row and row.sends_transfers),
-            "accepts_transfers": bool(row and row.accepts_transfers)}
+            "accepts_transfers": bool(row and row.accepts_transfers),
+            "host_operations": bool(row and getattr(row, "host_operations", False)),
+            "recovery_email": getattr(row, "recovery_email", None) if row else None}
 
 
 async def _partnership_row(db):
@@ -101,20 +112,51 @@ async def get_partnership(db: AsyncSession = Depends(get_db), admin=Depends(get_
 
 
 @router.put("/partnership")
-async def put_partnership(body: PartnershipIn, db: AsyncSession = Depends(get_db),
+async def put_partnership(body: PartnershipIn, background: BackgroundTasks, db: AsyncSession = Depends(get_db),
                           admin=Depends(get_current_admin)):
+    grants = {f: getattr(body, f) for f in T.GRANT_FIELDS if f in body.model_fields_set
+              and (f == "recovery_email" or getattr(body, f) is not None)}
+    if grants and not await T.grants_ready(db):
+        raise HTTPException(status_code=503, detail="The database has not been migrated yet")
     row = await _partnership_row(db)
     before = _describe(row)
     for field in ("frontdoor_url", "sends_transfers", "accepts_transfers"):
         if field in body.model_fields_set and (field == "frontdoor_url" or getattr(body, field) is not None):
             setattr(row, field, getattr(body, field))
     row.updated_by = getattr(admin, "username", None)
+    if grants:
+        await db.flush()
+        await T.write_grants(db, row, **grants)
     await db.commit()
     after = _describe(row)
     changed = sorted(k for k in after if before[k] != after[k])
     await _audit(db, admin, "regional_partnership_updated",
-                 {"changed": changed, **{k: after[k] for k in ("sends_transfers", "accepts_transfers")}})
+                 {"changed": changed, **{k: after[k] for k in ("sends_transfers", "accepts_transfers",
+                                                                "host_operations")},
+                  "recovery_email": T.mask_email(after["recovery_email"])})
+    granted = [k for k in T.GRANT_FIELDS if k in changed]
+    if granted:
+        background.add_task(_email_grants_changed, getattr(admin, "username", None) or "An admin", after, granted)
     return after
+
+
+async def _email_grants_changed(actor: str, after: dict, changed: list) -> None:
+    """Tell every admin of this town that what the host may do, or where a
+    recovery link goes, changed. Never raises."""
+    from app.services.upgrades import email_admins
+
+    async def compose(db, town, L):
+        rows = []
+        if "host_operations" in changed:
+            rows.append(("Host may operate", "On: the host may upgrade, roll back and restart this instance"
+                         if after["host_operations"] else "Off"))
+        if "recovery_email" in changed:
+            rows.append(("Recovery contact", T.mask_email(after["recovery_email"]) or "None"))
+        return (f"{town}: regional hosting settings changed",
+                [L.lede(f"{actor} changed what the regional host may do for this town."), L.fields(rows),
+                 L.note("If you did not expect this, change it back in the admin console and review the audit log.")])
+
+    await email_admins(compose, what="regional hosting settings")
 
 
 @router.put("/partnership/link-token")

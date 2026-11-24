@@ -95,6 +95,18 @@ def revoke_user_sessions(user) -> None:
     user.token_version = func.coalesce(User.token_version, 0) + 1
 
 
+async def account_available(db, user) -> bool:
+    """May this account sign in or use a session right now? Active, and its
+    end date (users.expires_at, app/services/account_expiry.py) not passed.
+    Every sign-in path and get_current_user ask this one question, so an
+    expired account is refused exactly as an inactive one."""
+    if user is None or not user.is_active:
+        return False
+    from app.services import account_expiry
+
+    return not await account_expiry.expired(db, user)
+
+
 def decode_token(token: str) -> dict:
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
@@ -139,7 +151,7 @@ async def get_current_user(
             detail="User not found",
         )
     
-    if not user.is_active:
+    if not await account_available(db, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Inactive user",

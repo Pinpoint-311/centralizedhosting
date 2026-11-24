@@ -67,6 +67,16 @@ class User(Base):
         back_populates="staff_members"
     )
 
+    # The account's end date (support accounts): sign-in and every request
+    # refuse it once passed, and a daily task deactivates it. In the table but
+    # neither mapped nor a class attribute: a later migration added it and this
+    # row is read everywhere, so the ORM never names it in a SELECT or INSERT,
+    # and `user.expires_at` is only ever what app/services/account_expiry.py
+    # attached (it reads and writes the column once app/db/schema_features
+    # sees it). The build still runs on the schema before.
+    __table_args__ = (Column("expires_at", DateTime(timezone=True), nullable=True),)
+    __mapper_args__ = {"exclude_properties": ["expires_at"]}
+
 
 class Department(Base):
     __tablename__ = "departments"
@@ -2136,6 +2146,18 @@ class RegionalPartnership(Base):
     updated_by = Column(String(100), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
+    # "Host may operate" (upgrade, roll back, restart at the host's request)
+    # and where a lockout-recovery link goes. In the table but neither mapped
+    # nor class attributes (like users.expires_at): a later migration added
+    # them; app/services/regional_transfers.py reads and writes them once they
+    # exist. Server default only: a Python-side default would put the column
+    # in every INSERT and break this build on the schema before it.
+    __table_args__ = (
+        Column("host_operations", Boolean, nullable=False, server_default=sa_false()),
+        Column("recovery_email", String(255), nullable=True),
+    )
+    __mapper_args__ = {"exclude_properties": ["host_operations", "recovery_email"]}
+
 
 class RequestTransfer(Base):
     """A report sent to (out) or received from (in) another member. The
@@ -2160,3 +2182,60 @@ class RequestTransfer(Base):
         Index("uq_request_transfers_one_out", "service_request_id", unique=True,
               postgresql_where=text("direction = 'out'"), sqlite_where=text("direction = 'out'")),
     )
+
+
+# ---------------------------------------------------------------------------
+# Hosting operations the regional console's host asks for (REGIONAL_ROLE=host).
+# See docs/design/regional-operations.md.
+# ---------------------------------------------------------------------------
+
+_OPEN_OPERATION = "status IN ('pending_approval', 'approved', 'running')"
+
+
+class RegionalOperation(Base):
+    """An upgrade, rollback, restart or recovery link for one member: asked
+    for by one console admin, approved by another, run by the host operator.
+
+    status: pending_approval -> approved -> running -> succeeded | failed |
+    refused; cancelled before it is claimed. A running operation whose lease
+    ran out becomes failed (outcome lost_track) when next read.
+    """
+
+    __tablename__ = "regional_operations"
+
+    id = Column(Integer, primary_key=True)
+    member_id = Column(Integer, ForeignKey("regional_members.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    tag = Column(String(128), nullable=True)
+    reason = Column(String(500), nullable=True)
+    status = Column(String(24), nullable=False, default="pending_approval", server_default="pending_approval")
+    requested_by = Column(String(100), nullable=False)
+    approved_by = Column(String(100), nullable=True)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    outcome = Column(String(32), nullable=True)
+    message = Column(String(1000), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('upgrade', 'rollback', 'restart', 'recovery_link')",
+                        name="ck_regional_operations_kind"),
+        Index("uq_regional_operations_one_open", "member_id", unique=True,
+              postgresql_where=text(_OPEN_OPERATION), sqlite_where=text(_OPEN_OPERATION)),
+    )
+
+
+class RegionalOperationStep(Base):
+    """One step the host operator reported for an operation."""
+
+    __tablename__ = "regional_operation_steps"
+
+    id = Column(Integer, primary_key=True)
+    operation_id = Column(Integer, ForeignKey("regional_operations.id", ondelete="CASCADE"),
+                          nullable=False, index=True)
+    at = Column(DateTime(timezone=True), server_default=func.now())
+    step = Column(String(50), nullable=False)
+    status = Column(String(8), nullable=False)
+    detail = Column(String(1000), nullable=True)

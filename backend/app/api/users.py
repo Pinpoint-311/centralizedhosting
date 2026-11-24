@@ -22,7 +22,7 @@ from app.core.auth import (
     revoke_user_sessions,
 )
 from app.services.admin_audit import record_admin_action
-from app.services import staff_invite
+from app.services import account_expiry, staff_invite
 
 router = APIRouter()
 # Per-caller, not per-proxy -- see app/core/client_ip.py.
@@ -95,7 +95,7 @@ async def list_users(
         .options(selectinload(User.departments))
         .order_by(User.created_at.desc())
     )
-    return result.scalars().all()
+    return await account_expiry.attach(db, result.scalars().all())
 
 
 @router.post("/", response_model=UserCreateResponse, status_code=status.HTTP_201_CREATED)
@@ -135,6 +135,8 @@ async def create_user(
             detail="Email already exists"
         )
     
+    await _end_date_writable(db, user_data.expires_at)
+
     # Create user without password - they'll authenticate via SSO
     user = User(
         username=user_data.username,
@@ -154,6 +156,9 @@ async def create_user(
         user.departments = list(departments)
     
     db.add(user)
+    await db.flush()
+    if user_data.expires_at is not None:
+        await account_expiry.write(db, user.id, user_data.expires_at)
     await db.commit()
 
     # Who was given an account, and at what level. The role is the part that
@@ -161,7 +166,8 @@ async def create_user(
     await record_admin_action(
         db, event_type="user_created", actor=_,
         details={"target_username": user.username, "role": user.role,
-                 "department_ids": user_data.department_ids or []},
+                 "department_ids": user_data.department_ids or [],
+                 **({"expires_at": user_data.expires_at.isoformat()} if user_data.expires_at else {})},
     )
 
     # Reload with departments relationship for response
@@ -171,6 +177,7 @@ async def create_user(
         .options(selectinload(User.departments))
     )
     created = result.scalar_one()
+    await account_expiry.attach(db, [created])
 
     # After the commit and the audit entry: the account exists whatever
     # happens to the email. queue_invite never raises.
@@ -228,7 +235,13 @@ async def get_user(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    return user
+    return (await account_expiry.attach(db, [user]))[0]
+
+
+async def _end_date_writable(db, value) -> None:
+    """An end date can be stored only once the migration that adds it ran."""
+    if value is not None and not await account_expiry.ready(db):
+        raise HTTPException(status_code=503, detail="The database has not been migrated yet")
 
 
 @router.put("/{user_id}", response_model=UserResponse)
@@ -285,6 +298,13 @@ async def update_user(
     revoke = deactivating or role_changed
 
     department_ids = update_data.pop("department_ids", None)
+    # Not a mapped column (models.User): written on its own, and null clears it.
+    end_date_set = "expires_at" in update_data
+    end_date = update_data.pop("expires_at", None)
+    if end_date_set:
+        await _end_date_writable(db, end_date)
+        if end_date is not None or await account_expiry.ready(db):
+            await account_expiry.write(db, user.id, end_date)
     if department_ids is not None:
         result = await db.execute(
             select(Department).where(Department.id.in_(department_ids))
@@ -315,7 +335,8 @@ async def update_user(
         db, event_type="user_updated", actor=_,
         details={
             "target_username": user.username,
-            "fields": sorted(update_data.keys()),
+            "fields": sorted(list(update_data.keys()) + (["expires_at"] if end_date_set else [])),
+            **({"expires_at": end_date.isoformat() if end_date else None} if end_date_set else {}),
             # Except this one. A privilege change is the event, so the value
             # is the point of recording it.
             **({"role": user.role} if "role" in update_data else {}),
@@ -328,7 +349,7 @@ async def update_user(
     result = await db.execute(
         select(User).where(User.id == user.id).options(selectinload(User.departments))
     )
-    return result.scalar_one()
+    return (await account_expiry.attach(db, [result.scalar_one()]))[0]
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
