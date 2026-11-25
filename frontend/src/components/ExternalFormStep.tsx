@@ -66,7 +66,7 @@ export default function ExternalFormStep({ form, lat, lng, townName, color, seal
                             <Landmark className="h-6 w-6 text-white" aria-hidden="true" />
                         )}
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[10rem] flex-1">
                         {form.provider_name && (
                             <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-white/60">
                                 {form.provider_name}
@@ -74,7 +74,7 @@ export default function ExternalFormStep({ form, lat, lng, townName, color, seal
                         )}
                         <h2
                             id="external-form-title"
-                            className="text-xl sm:text-2xl font-bold text-white tracking-tight [overflow-wrap:anywhere]"
+                            className="text-xl sm:text-2xl font-bold text-white tracking-tight break-words"
                         >
                             Finish on {townName}'s form
                         </h2>
@@ -84,7 +84,7 @@ export default function ExternalFormStep({ form, lat, lng, townName, color, seal
                             href={openUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn-outline btn-outline-md shrink-0"
+                            className="btn-outline btn-outline-md w-full justify-center sm:w-auto sm:shrink-0"
                             data-testid="external-form-open"
                         >
                             <ExternalLink className="h-4 w-4" aria-hidden="true" />
