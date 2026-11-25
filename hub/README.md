@@ -114,7 +114,7 @@ is read from SeeClickFix's public API v2 (`app/seeclickfix.py`, behind the
 provider interface in `app/providers.py`). Its categories at a spot come from
 `GET /issues/new` (its `organizations` only; asked at the spot rounded to two
 decimals, cached 24 h) as `scf-<id>` codes with `routing_mode: "external_form"`
-and the town's form link (`<portal_url>/report/category/<id>/location/{lat},{lng}?embed=true`);
+and the town's form link (`<portal_url>/report/category/<id>/location/{lat},{lng}`);
 a type SeeClickFix blocks online shows the town's phone (`third_party`). The
 page embeds that form as the last step: the hub never files for this member
 (`POST` of an `scf-` report at its spot is a 409), because guest filing there

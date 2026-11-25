@@ -216,7 +216,7 @@ def test_categories_are_the_members_request_types_in_the_portal_shape(hub_client
     assert pothole["location_mode"] == "required" and pothole["handled_by"]["name"] == "Birchfield Borough"
     assert pothole["routing_mode"] == "external_form"
     assert pothole["routing_config"]["external_form"] == {
-        "url_template": f"{PORTAL}/report/category/{tid}/location/{{lat}},{{lng}}?embed=true",
+        "url_template": f"{PORTAL}/report/category/{tid}/location/{{lat}},{{lng}}",
         "open_url_template": f"{PORTAL}/report/category/{tid}/location/{{lat}},{{lng}}",
         "provider_name": "SeeClickFix"}
 

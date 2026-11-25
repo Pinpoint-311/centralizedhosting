@@ -262,7 +262,9 @@ class SeeClickFixClient(Provider):
         if not m or not m.seeclickfix or not match:
             return None
         base = f"{m.seeclickfix.portal_url}/report/category/{match.group(1)}/location/{{lat}},{{lng}}"
-        return {"url_template": base + "?embed=true", "open_url_template": base, "provider_name": "SeeClickFix"}
+        # Not SeeClickFix's embed mode: on a narrow screen that shows only a
+        # "Launch the Portal" button, while the plain page works in a frame.
+        return {"url_template": base, "open_url_template": base, "provider_name": "SeeClickFix"}
 
     async def request_types(self, mid: str, lat: float, lng: float) -> List[Dict[str, Any]]:
         key = (mid, round(lat, 2), round(lng, 2))
