@@ -1426,6 +1426,10 @@ class ApiClient {
         contacts: { name?: string; phone?: string; email?: string; url?: string }[];
         road: string | null;
         detected_road: { name: string; distance_m: number } | null;
+        /** Front door only, for a category on another system's form: that form
+         *  when the report stays there, null when it goes elsewhere here
+         *  (a county road) or is redirected. Absent otherwise. */
+        external_form?: import('../types').ExternalForm | null;
     }> {
         return this.request('/road-check', {
             method: 'POST',

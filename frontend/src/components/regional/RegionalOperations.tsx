@@ -95,7 +95,7 @@ export default function RegionalOperations() {
     useEffect(() => {
         loadOps();
         api.getRegionalMembers()
-            .then(list => setMembers(list.filter(m => m.kind === 'member')))
+            .then(list => setMembers(list.filter(m => m.kind === 'member' && !m.system)))
             .catch(() => { /* the list still shows names the server sent */ });
     }, [loadOps]);
 

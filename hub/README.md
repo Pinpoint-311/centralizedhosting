@@ -4,6 +4,9 @@ One public site for a whole county. A resident drops a pin (or types an
 address), and the report is filed in the **right town's own Pinpoint 311**:
 each participating town keeps its own Pinpoint instance, database, categories
 and staff. The hub stores no report contents and no personal information.
+A town on SeeClickFix can take part too: its categories and public requests
+are shown, and the resident finishes on its own SeeClickFix form (see
+"Members on SeeClickFix"). Version 0.6.0 (`app/__init__.py`).
 
 ```
 resident ── hub ──┬── Town A's Pinpoint   (Open311 GeoReport v2 + api_key)
@@ -91,6 +94,7 @@ The portal's calls (shapes as in `frontend/src/services/api.ts`):
 | POST | `/api/open311/v2/public/requests/{id}/comments` | `{content}` relayed to the owning member |
 | POST | `/api/feedback/platform`, `/api/redirect-ended`, `/api/system/client-errors`, `/api/system/disclaimer/acknowledge` | Accepted and dropped |
 | GET | `/brand/seal/{member}`, `/brand/logo` | `seal_path` / `frontdoor.logo_path` images (PNG, JPEG, WebP) |
+| GET | `/media/scf/{issue id}` | A SeeClickFix member's request photo, fetched once by the hub (≤ 2.5 MB, JPEG/PNG/WebP, cached 1 h) |
 
 Explicit routes only; every other `/api/` path is a 404. A relayed call sends
 only the fields the route read, with the hub's User-Agent and the resident's
@@ -102,6 +106,33 @@ The hub's earlier JSON API is unchanged for other clients: `/health`,
 `/api/config`, `/api/municipalities`, `/api/geocode`, `/api/resolve`,
 `/api/services/{member}`, `/api/route`, `/api/submit`, `/api/find`,
 `/api/overview`.
+
+### Members on SeeClickFix
+
+A member whose town takes reports in SeeClickFix (`"provider": "seeclickfix"`)
+is read from SeeClickFix's public API v2 (`app/seeclickfix.py`, behind the
+provider interface in `app/providers.py`). Its categories at a spot come from
+`GET /issues/new` (its `organizations` only; asked at the spot rounded to two
+decimals, cached 24 h) as `scf-<id>` codes with `routing_mode: "external_form"`
+and the town's form link (`<portal_url>/report/category/<id>/location/{lat},{lng}?embed=true`);
+a type SeeClickFix blocks online shows the town's phone (`third_party`). The
+page embeds that form as the last step: the hub never files for this member
+(`POST` of an `scf-` report at its spot is a 409), because guest filing there
+needs SeeClickFix's own reCAPTCHA. The hub's road data still applies: a road
+category (`road_categories` by code, id or name) on a state highway shows the
+agency, on a county road it is filed with the county member through the
+normal form (the road check then answers `external_form: null`).
+
+The tracker adds its public requests (one `GET /issues` box query over its
+outline, newest 100, its organizations and outline only, cached 10 min) as
+`SCF-<id>` in the portal's shape, with `external_url` to the original. Detail
+and history come from `GET /issues/{id}?details=true` (5 min); comments are
+the town's own (`Verified Official`, assignment notes left out) under its
+display name; posting a comment answers 409 with the original's link. Never
+the reporter, assignee or votes. Nothing polls: everything is fetched on a
+visitor's request; a 429/5xx starts a back-off (`Retry-After`, else 60 s)
+during which stale copies are served. Partner sharing, transfers, the overview,
+reference look-ups and health probes are Pinpoint-only and skip this member.
 
 ### Transfers between members
 
@@ -152,6 +183,13 @@ image). Relative geodata paths are resolved against the config file's folder.
                                                 // county member, the ones shown only near its roads
       "aliases": ["County of …"],               // other names a town's routing rule may use for it
       "seal_path": "seals/town.png"             // optional, for the "falls within" card
+    },
+    "<id of a SeeClickFix town>": {
+      "provider": "seeclickfix",                // default "pinpoint"; no base_url, api_key_env, link_token_hash
+      "display_name": "…", "municipality": "…", "public_url": "…", "color": "…", "phone": "…",
+      "road_categories": ["Pothole"],           // scf-<id>, <id> or the category's name
+      "seeclickfix": {"portal_url": "https://seeclickfix.com/web_portal/<token>",
+                      "organizations": ["<SeeClickFix organization name>"]}
     }
   },
   "non_members": {
@@ -169,6 +207,7 @@ image). Relative geodata paths are resolved against the config file's folder.
   "overview_days": 90,
   "strings": {},             // unused by the portal page (kept for older configs)
   "category_aliases": {"ROAD": "POTHOLE"},   // codes that are the same problem, for de-duplication
+  "outbound_user_agent": "regional-front-door/1.0",  // User-Agent to third parties: a product name, never a person or operator
   "frontdoor": {
     "logo_path": "logo.png",   // optional header logo; else the front-door member's inline logo
     "member": "<id>",          // whose public Pinpoint endpoints the page's map, address search and
@@ -273,7 +312,8 @@ names as `base_url` so reports never leave the host.
   Caddyfile policy admits for it), plus `'unsafe-eval'` for the SDK, inline
   styles (the SDKs inject `<style>`; the shared map popups use style
   attributes) and `worker-src 'self' blob:`. Without a map provider: self only,
-  `worker-src 'self'` (the portal's service worker). `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
+  `worker-src 'self'` (the portal's service worker). With a SeeClickFix member:
+  `frame-src 'self' https://seeclickfix.com` (its report form); otherwise no frame-src. `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`,
   `Permissions-Policy: geolocation=(self)`, optional `X-Robots-Tag: noindex`.
   HSTS is left to the proxy.

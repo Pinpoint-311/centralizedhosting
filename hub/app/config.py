@@ -71,12 +71,46 @@ class GeoData(_Strict):
     road_distance_m: float = Field(25.0, gt=0, le=200)
 
 
+SEECLICKFIX_HOST = "seeclickfix.com"
+
+
+class SeeClickFix(_Strict):
+    """A member whose town takes reports in SeeClickFix (see app/seeclickfix.py)."""
+    # The town's SeeClickFix web portal (https://seeclickfix.com/web_portal/<token>):
+    # its report form is embedded as the last step.
+    portal_url: str
+    # SeeClickFix organization names whose categories and requests are this
+    # member's (request_type.organization).
+    organizations: List[str] = Field(min_length=1, max_length=20)
+
+    @field_validator("portal_url")
+    @classmethod
+    def _portal(cls, v):
+        if not re.match(r"^https://" + re.escape(SEECLICKFIX_HOST) + r"/web_portal/[A-Za-z0-9_-]{1,100}/?$", v or ""):
+            raise ValueError("seeclickfix.portal_url must be https://seeclickfix.com/web_portal/<token>")
+        return v.rstrip("/")
+
+    @field_validator("organizations")
+    @classmethod
+    def _orgs(cls, v):
+        out = [o.strip() for o in v if isinstance(o, str) and o.strip()]
+        if not out or any(len(o) > 200 for o in out):
+            raise ValueError("seeclickfix.organizations must name 1-20 organizations")
+        return out
+
+
 class Member(_Strict):
     display_name: str
     municipality: Optional[str] = None  # name as in the geodata; None for the county
-    base_url: str  # internal address the hub calls
+    # Which system the town takes reports in. "pinpoint": its own Pinpoint 311
+    # (base_url + api key). Others are read-only providers: categories and
+    # public requests are read from them, and the resident finishes on the
+    # provider's own form (app/providers.py).
+    provider: Literal["pinpoint", "seeclickfix"] = "pinpoint"
+    seeclickfix: Optional[SeeClickFix] = None
+    base_url: Optional[str] = None  # internal address the hub calls (pinpoint)
     public_url: str  # residents' portal, for tracking links
-    api_key_env: str
+    api_key_env: Optional[str] = None  # pinpoint
     color: str = "#6366f1"
     phone: Optional[str] = None
     road_categories: List[str] = []
@@ -95,6 +129,36 @@ class Member(_Strict):
     # SHA-256 hex of the link token the console issued this member, which it
     # presents to send transfers (POST /api/transfer). None: it cannot send.
     link_token_hash: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _provider_fields(self):
+        if self.provider == "pinpoint":
+            if not self.base_url or not self.api_key_env:
+                raise ValueError("a pinpoint member needs base_url and api_key_env")
+            if self.seeclickfix is not None:
+                raise ValueError("seeclickfix settings are only for provider seeclickfix")
+        else:
+            if self.seeclickfix is None:
+                raise ValueError("a seeclickfix member needs seeclickfix.portal_url and organizations")
+            if self.base_url or self.api_key_env or self.link_token_hash:
+                raise ValueError("a seeclickfix member has no base_url, api_key_env or link_token_hash")
+        return self
+
+    @property
+    def is_pinpoint(self) -> bool:
+        return self.provider == "pinpoint"
+
+    def is_road_category(self, code: str, name: Optional[str] = None) -> bool:
+        """Whether a category triggers the road check. Listed by code; for a
+        provider whose codes the hub makes up (scf-<id>), also by the provider's
+        own id or the category's name."""
+        if code in self.road_categories:
+            return True
+        if self.provider == "pinpoint":
+            return False
+        listed = {c.strip().lower() for c in self.road_categories}
+        bare = code.split("-", 1)[1] if "-" in code else code
+        return bare.lower() in listed or bool(name and name.strip().lower() in listed)
 
     @field_validator("link_token_hash")
     @classmethod
@@ -120,6 +184,8 @@ class Member(_Strict):
     @field_validator("api_key_env")
     @classmethod
     def _env(cls, v):
+        if v is None or v == "":
+            return None
         if not _ENV_NAME.match(v):
             raise ValueError("api_key_env must be an environment variable NAME, not a key")
         return v
@@ -206,6 +272,18 @@ class HubConfig(_Strict):
     # Codes that are equal already match; this is only for different ones,
     # e.g. {"ROAD": "POTHOLE"} when a town's ROAD covers the county's POTHOLE.
     category_aliases: Dict[str, str] = {}
+    # User-Agent for calls to third-party providers (SeeClickFix). A product
+    # name only: never a person's or operator's name, email or URL.
+    outbound_user_agent: str = "regional-front-door/1.0"
+
+    @field_validator("outbound_user_agent")
+    @classmethod
+    def _ua(cls, v):
+        v = (v or "").strip()
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._/ ()+-]{0,79}$", v) or "@" in v or "http" in v.lower() \
+                or "www." in v.lower():
+            raise ValueError("outbound_user_agent must be a short product name (no email, URL or person)")
+        return v
 
     @field_validator("members", "agencies")
     @classmethod
@@ -226,8 +304,12 @@ class HubConfig(_Strict):
     def _refs(self):
         if not self.members:
             raise ValueError("at least one member is required")
+        if not any(m.is_pinpoint for m in self.members.values()):
+            raise ValueError("at least one member must be a pinpoint member (the page's map and settings)")
         if self.frontdoor.member and self.frontdoor.member not in self.members:
             raise ValueError(f"frontdoor.member {self.frontdoor.member!r} is not a member")
+        if self.frontdoor.member and not self.members[self.frontdoor.member].is_pinpoint:
+            raise ValueError(f"frontdoor.member {self.frontdoor.member!r} must be a pinpoint member")
         for code, owner in self.road_owners.items():
             if owner.member and owner.member not in self.members:
                 raise ValueError(f"road_owners[{code}].member {owner.member!r} is not a member")
@@ -254,7 +336,22 @@ class HubConfig(_Strict):
 
     def portal_member(self) -> str:
         """The member whose public Pinpoint endpoints the page's shared components use."""
-        return self.frontdoor.member or self.county_member() or next(iter(self.members))
+        county = self.county_member()
+        if self.frontdoor.member:
+            return self.frontdoor.member
+        if county and self.members[county].is_pinpoint:
+            return county
+        return self.pinpoint_members()[0]
+
+    def pinpoint_members(self) -> List[str]:
+        """Members with their own Pinpoint (keys, sharing, transfers, filing)."""
+        return [mid for mid, m in self.members.items() if m.is_pinpoint]
+
+    def provider_of(self, mid: str) -> str:
+        return self.members[mid].provider
+
+    def providers_in_use(self) -> List[str]:
+        return sorted({m.provider for m in self.members.values() if not m.is_pinpoint})
 
     def canonical_code(self, code: str) -> str:
         return self.category_aliases.get(code, code)
@@ -309,6 +406,6 @@ def resolve_paths(cfg: HubConfig, base: Path) -> None:
 
 
 def read_api_keys(cfg: HubConfig, environ=None) -> Dict[str, Optional[str]]:
-    """Member id -> key from the env var the config names (None when unset)."""
+    """Pinpoint member id -> key from the env var the config names (None when unset)."""
     environ = os.environ if environ is None else environ
-    return {mid: (environ.get(m.api_key_env) or None) for mid, m in cfg.members.items()}
+    return {mid: (environ.get(m.api_key_env) or None) for mid, m in cfg.members.items() if m.is_pinpoint}

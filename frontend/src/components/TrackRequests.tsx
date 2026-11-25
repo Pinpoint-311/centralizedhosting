@@ -32,7 +32,7 @@ import RequestDetailMap from './RequestDetailMap';
 import PhotoLightbox from './PhotoLightbox';
 import { RawMapsConfig, mapProviderReady, resolveMapProviderConfig } from '../maps';
 import { matchesSearch } from '../utils/searchMatch';
-import { safeImageUrl } from '../utils/safeUrl';
+import { safeImageUrl, safeHttpsUrl } from '../utils/safeUrl';
 
 type StatusFilter = 'all' | 'open' | 'in_progress' | 'closed';
 
@@ -810,7 +810,20 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                         </span>
                     </h3>
 
-                    {/* Add Comment */}
+                    {/* A request kept on another system (a front door's SeeClickFix
+                        town) is commented on there: a link instead of the box. */}
+                    {safeHttpsUrl(selectedRequest.external_url) ? (
+                        <a
+                            href={safeHttpsUrl(selectedRequest.external_url)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid="external-original-link"
+                            className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-primary-300 hover:text-primary-200 underline underline-offset-2"
+                        >
+                            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                            Comment on the original
+                        </a>
+                    ) : (
                     <div className="mb-6 p-4 rounded-xl bg-white/5 border border-white/10">
                         <Textarea
                             // A placeholder is not an accessible name: it is
@@ -849,6 +862,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                             </Button>
                         </div>
                     </div>
+                    )}
 
                     {/* Comment List */}
                     {/* A scroll container whose children hold no focusable
@@ -870,7 +884,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                         ) : comments.length === 0 ? (
                             <CommentEmptyState
                                 title="No comments yet"
-                                hint="Share an update about this request."
+                                hint={selectedRequest.external_url ? undefined : "Share an update about this request."}
                             />
                         ) : (
                             comments.map((comment, index) => (

@@ -173,8 +173,9 @@ class ConsoleSource:
             where = "; ".join(".".join(str(p) for p in e["loc"]) or "config" for e in exc.errors()[:5])
             raise ConsoleError(f"config does not validate ({where})") from None
         resolve_paths(cfg, base)
+        # Keys only for Pinpoint members: a member on another provider has none.
         keys = {mid: (api_keys.get(m.api_key_env) if isinstance(api_keys.get(m.api_key_env), str) else None) or None
-                for mid, m in cfg.members.items()}
+                for mid, m in cfg.members.items() if m.is_pinpoint}
         return Snapshot(revision, enabled, cfg, keys, self._load_seals(cfg))
 
     def _load_seals(self, cfg: HubConfig) -> Dict[str, Tuple[bytes, str]]:

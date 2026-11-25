@@ -92,6 +92,15 @@ class GeoIndex:
         # Shared boundaries: the lowest index wins, deterministically.
         return self.names[int(min(hits))]
 
+    def area_of(self, name: Optional[str]):
+        """The municipality's shape (shapely), or None when the geodata lacks it."""
+        if not name:
+            return None
+        for n, g in zip(self.names, self.muni_geoms):
+            if n == name:
+                return g
+        return None
+
     def nearest_road(self, lat: float, lng: float, max_m: float = 25.0) -> Optional[RoadHit]:
         if self.road_tree is None:
             return None

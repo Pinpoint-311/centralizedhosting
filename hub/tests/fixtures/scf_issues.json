@@ -1,0 +1,1245 @@
+{
+ "issues": [
+  {
+   "id": 9000001,
+   "status": "Open",
+   "summary": "Public Works - Misc. Request",
+   "description": "Yard waste left at the curb.",
+   "rating": 3,
+   "lat": 40.181,
+   "lng": -74.821,
+   "address": "10 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-25T07:47:14-05:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-11-25T12:44:35-05:00",
+   "reopened_at": "2026-11-25T14:32:18-05:00",
+   "updated_at": "2026-11-25T14:32:27-05:00",
+   "comments_count": 3,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000001/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000001/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000001",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.821,
+     40.181
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000001",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7033,
+    "title": "Public Works - Misc. Request",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7033",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7033&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000001/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000001/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": "https://seeclickfix.com/files/issue_images/9000001/example.jpg",
+    "image_square_100x100": "https://seeclickfix.com/files/issue_images/9000001/example_square.jpg",
+    "representative_image_url": "https://seeclickfix.com/files/issue_images/9000001/example.jpg"
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-25T07:47:22-05:00",
+     "updated_at": "2026-11-25T07:47:22-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "The issue that you submitted has been addressed. Thank you.",
+     "created_at": "2026-11-25T12:44:35-05:00",
+     "updated_at": "2026-11-25T12:44:35-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 101,
+      "name": "Public Works - J. Example",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "Same problem on the next block.",
+     "created_at": "2026-11-25T14:32:18-05:00",
+     "updated_at": "2026-11-25T14:32:19-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 102,
+      "name": "Pat Example",
+      "role": "Registered User",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000002,
+   "status": "Open",
+   "summary": "Excessive Trash or Debris Outside of Home or Building",
+   "description": "Debris piled beside the driveway.",
+   "rating": 2,
+   "lat": 40.182,
+   "lng": -74.822,
+   "address": "11 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-24T19:35:01-05:00",
+   "acknowledged_at": null,
+   "closed_at": null,
+   "reopened_at": null,
+   "updated_at": "2026-11-24T19:36:55-05:00",
+   "comments_count": 1,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000002/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000002/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000002/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000002",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.822,
+     40.182
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000002",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7013,
+    "title": "Excessive Trash or Debris Outside of Home or Building",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7013",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7013&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000002/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000002/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000002/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": "https://seeclickfix.com/files/issue_images/9000002/example.jpg",
+    "image_square_100x100": "https://seeclickfix.com/files/issue_images/9000002/example_square.jpg",
+    "representative_image_url": "https://seeclickfix.com/files/issue_images/9000002/example.jpg"
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-24T19:35:08-05:00",
+     "updated_at": "2026-11-24T19:35:08-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000003,
+   "status": "Open",
+   "summary": "Missed Brush/Leaf Pick-up",
+   "description": "Leaf pile not collected.",
+   "rating": 1,
+   "lat": 40.183,
+   "lng": -74.823,
+   "address": "12 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-24T14:24:07-05:00",
+   "acknowledged_at": null,
+   "closed_at": null,
+   "reopened_at": null,
+   "updated_at": "2026-11-24T14:24:07-05:00",
+   "comments_count": 1,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000003/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000003/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000003/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000003",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.823,
+     40.183
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000003",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7023,
+    "title": "Missed Brush/Leaf Pick-up",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7023",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7023&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000003/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000003/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000003/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-24T14:24:07-05:00",
+     "updated_at": "2026-11-24T14:24:07-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000004,
+   "status": "Open",
+   "summary": "Pothole",
+   "description": "Pothole in the right lane.",
+   "rating": 1,
+   "lat": 40.184,
+   "lng": -74.824,
+   "address": "13 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-24T13:12:41-05:00",
+   "acknowledged_at": null,
+   "closed_at": null,
+   "reopened_at": null,
+   "updated_at": "2026-11-24T13:12:42-05:00",
+   "comments_count": 1,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000004/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000004/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000004/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000004",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.824,
+     40.184
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000004",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7032,
+    "title": "Pothole",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7032",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7032&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000004/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000004/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000004/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-24T13:12:42-05:00",
+     "updated_at": "2026-11-24T13:12:42-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000005,
+   "status": "Acknowledged",
+   "summary": "Engineering - Misc. Issue",
+   "description": "Drainage problem at the corner.",
+   "rating": 2,
+   "lat": 40.185,
+   "lng": -74.825,
+   "address": "14 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-24T10:43:40-05:00",
+   "acknowledged_at": "2026-11-24T10:50:08-05:00",
+   "closed_at": null,
+   "reopened_at": null,
+   "updated_at": "2026-11-24T10:50:08-05:00",
+   "comments_count": 2,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000005/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000005/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000005/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000005",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.825,
+     40.185
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000005",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7010,
+    "title": "Engineering - Misc. Issue",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7010",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7010&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000005/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000005/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000005/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-24T10:43:41-05:00",
+     "updated_at": "2026-11-24T10:43:41-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "The issue that you submitted has been addressed. Thank you.",
+     "created_at": "2026-11-24T10:50:08-05:00",
+     "updated_at": "2026-11-24T10:50:08-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 101,
+      "name": "Public Works - J. Example",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000006,
+   "status": "Closed",
+   "summary": "Clogged Storm Drain",
+   "description": "Storm drain blocked by leaves.",
+   "rating": 2,
+   "lat": 40.186,
+   "lng": -74.826,
+   "address": "15 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-24T09:59:09-05:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-11-25T12:44:35-05:00",
+   "reopened_at": null,
+   "updated_at": "2026-11-25T12:44:35-05:00",
+   "comments_count": 2,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000006/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000006/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000006/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000006",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.826,
+     40.186
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000006",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7003,
+    "title": "Clogged Storm Drain",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7003",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7003&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000006/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000006/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000006/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-24T09:59:10-05:00",
+     "updated_at": "2026-11-24T09:59:10-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "The issue that you submitted has been addressed. Thank you.",
+     "created_at": "2026-11-25T12:44:35-05:00",
+     "updated_at": "2026-11-25T12:44:35-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 101,
+      "name": "Public Works - J. Example",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000007,
+   "status": "Closed",
+   "summary": "Traffic Complaint - Not Needing Immediate Attention",
+   "description": "Cars speeding near the school.",
+   "rating": 4,
+   "lat": 40.187,
+   "lng": -74.827,
+   "address": "16 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-23T19:42:54-05:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-11-24T08:04:56-05:00",
+   "reopened_at": null,
+   "updated_at": "2026-11-24T09:52:22-05:00",
+   "comments_count": 5,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000007/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000007/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000007/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000007",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.827,
+     40.187
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000007",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7049,
+    "title": "Traffic Complaint - Not Needing Immediate Attention",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7049",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7049&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000007/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000007/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000007/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-23T19:42:55-05:00",
+     "updated_at": "2026-11-23T19:42:55-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "Same problem on the next block.",
+     "created_at": "2026-11-23T19:44:31-05:00",
+     "updated_at": "2026-11-23T19:44:31-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 101,
+      "name": "Pat Example",
+      "role": "Registered User",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "The issue that you submitted has been addressed. Thank you.",
+     "created_at": "2026-11-24T08:04:56-05:00",
+     "updated_at": "2026-11-24T08:04:56-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 102,
+      "name": "Public Works - J. Example",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "Same problem on the next block.",
+     "created_at": "2026-11-24T08:59:31-05:00",
+     "updated_at": "2026-11-24T08:59:31-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 103,
+      "name": "Pat Example",
+      "role": "Registered User",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-24T09:00:55-05:00",
+     "updated_at": "2026-11-24T09:00:55-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 104,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000008,
+   "status": "Open",
+   "summary": "Odor Complaint",
+   "description": "Odor near the culvert.",
+   "rating": 1,
+   "lat": 40.188,
+   "lng": -74.828,
+   "address": "17 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-23T18:59:50-05:00",
+   "acknowledged_at": null,
+   "closed_at": null,
+   "reopened_at": null,
+   "updated_at": "2026-11-23T18:59:51-05:00",
+   "comments_count": 1,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000008/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000008/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000008/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000008",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.828,
+     40.188
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000008",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7026,
+    "title": "Odor Complaint",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7026",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7026&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000008/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000008/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000008/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-23T18:59:51-05:00",
+     "updated_at": "2026-11-23T18:59:51-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000009,
+   "status": "Closed",
+   "summary": "Missed Brush/Leaf Pick-up",
+   "description": "Leaves not picked up.",
+   "rating": 2,
+   "lat": 40.189,
+   "lng": -74.829,
+   "address": "18 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-23T18:58:02-05:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-11-25T04:57:49-05:00",
+   "reopened_at": null,
+   "updated_at": "2026-11-25T04:57:49-05:00",
+   "comments_count": 2,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000009/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000009/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000009/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000009",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.829,
+     40.189
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000009",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7023,
+    "title": "Missed Brush/Leaf Pick-up",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7023",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7023&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000009/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000009/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000009/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": null,
+    "image_square_100x100": null,
+    "representative_image_url": null
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-23T18:58:02-05:00",
+     "updated_at": "2026-11-23T18:58:02-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "The issue that you submitted has been addressed. Thank you.",
+     "created_at": "2026-11-25T04:57:49-05:00",
+     "updated_at": "2026-11-25T04:57:49-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 101,
+      "name": "Public Works - J. Example",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000010,
+   "status": "Open",
+   "summary": "Overgrown Brush",
+   "description": "Brush blocking the sidewalk.",
+   "rating": 2,
+   "lat": 40.19,
+   "lng": -74.83,
+   "address": "19 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-23T18:55:28-05:00",
+   "acknowledged_at": null,
+   "closed_at": null,
+   "reopened_at": null,
+   "updated_at": "2026-11-23T18:56:00-05:00",
+   "comments_count": 2,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000010/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000010/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000010/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000010",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.83,
+     40.19
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000010",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7028,
+    "title": "Overgrown Brush",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7028",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7028&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000010/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000010/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000010/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": "https://seeclickfix.com/files/issue_images/9000010/example.jpg",
+    "image_square_100x100": "https://seeclickfix.com/files/issue_images/9000010/example_square.jpg",
+    "representative_image_url": "https://seeclickfix.com/files/issue_images/9000010/example.jpg"
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": [
+    {
+     "comment": "",
+     "created_at": "2026-11-23T18:55:28-05:00",
+     "updated_at": "2026-11-23T18:55:52-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 100,
+      "name": "Guest",
+      "role": "Guest",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    },
+    {
+     "comment": "Birchfield Borough assigned this issue to Public Works - J. Example",
+     "created_at": "2026-11-23T18:56:00-05:00",
+     "updated_at": "2026-11-23T18:56:00-05:00",
+     "editable_until": null,
+     "last_edited_at": null,
+     "commenter": {
+      "id": 101,
+      "name": "Birchfield Borough",
+      "role": "Verified Official",
+      "avatar": {
+       "full": "https://seeclickfix.com/images/no-avatar-100.png",
+       "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+      },
+      "witty_title": "",
+      "civic_points": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 9000101,
+   "status": "Open",
+   "summary": "Trail Maintenance",
+   "description": "Trail washed out.",
+   "rating": 3,
+   "lat": 40.17,
+   "lng": -74.83,
+   "address": "10 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-25T07:47:14-05:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-11-25T12:44:35-05:00",
+   "reopened_at": "2026-11-25T14:32:18-05:00",
+   "updated_at": "2026-11-25T14:32:27-05:00",
+   "comments_count": 3,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000001/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000001/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000101",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.83,
+     40.17
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000101",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 8002,
+    "title": "Trail Maintenance",
+    "organization": "Lakemoor Parks Authority",
+    "url": "https://seeclickfix.com/api/v2/request_types/7033",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7033&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000001/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000001/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": "https://seeclickfix.com/files/issue_images/9000001/example.jpg",
+    "image_square_100x100": "https://seeclickfix.com/files/issue_images/9000001/example_square.jpg",
+    "representative_image_url": "https://seeclickfix.com/files/issue_images/9000001/example.jpg"
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": []
+  },
+  {
+   "id": 9000102,
+   "status": "Open",
+   "summary": "Public Works - Misc. Request",
+   "description": "Sign down.",
+   "rating": 3,
+   "lat": 40.25,
+   "lng": -74.82,
+   "address": "10 Elm Street, Birchfield Borough",
+   "created_at": "2026-11-25T07:47:14-05:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-11-25T12:44:35-05:00",
+   "reopened_at": "2026-11-25T14:32:18-05:00",
+   "updated_at": "2026-11-25T14:32:27-05:00",
+   "comments_count": 3,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000001/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000001/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000102",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.82,
+     40.25
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000102",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7033,
+    "title": "Public Works - Misc. Request",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7033",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7033&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000001/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000001/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": "https://seeclickfix.com/files/issue_images/9000001/example.jpg",
+    "image_square_100x100": "https://seeclickfix.com/files/issue_images/9000001/example_square.jpg",
+    "representative_image_url": "https://seeclickfix.com/files/issue_images/9000001/example.jpg"
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": []
+  },
+  {
+   "id": 9000103,
+   "status": "Archived",
+   "summary": "Public Works - Misc. Request",
+   "description": "Old report.",
+   "rating": 3,
+   "lat": 40.15,
+   "lng": -74.88,
+   "address": "10 Elm Street, Birchfield Borough",
+   "created_at": "2026-10-01T09:00:00-04:00",
+   "acknowledged_at": null,
+   "closed_at": "2026-10-20T09:00:00-04:00",
+   "reopened_at": null,
+   "updated_at": "2026-10-20T09:00:00-04:00",
+   "comments_count": 3,
+   "actions": {
+    "public_comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+    "vote_url": "https://seeclickfix.com/api/v2/issues/9000001/vote",
+    "follow_url": "https://seeclickfix.com/api/v2/issues/9000001/follow"
+   },
+   "url": "https://seeclickfix.com/api/v2/issues/9000103",
+   "point": {
+    "type": "Point",
+    "coordinates": [
+     -74.88,
+     40.15
+    ]
+   },
+   "private_visibility": false,
+   "html_url": "https://seeclickfix.com/issues/9000103",
+   "show_blocked_issue_text": false,
+   "request_type": {
+    "id": 7033,
+    "title": "Public Works - Misc. Request",
+    "organization": "Birchfield Borough Services",
+    "url": "https://seeclickfix.com/api/v2/request_types/7033",
+    "related_issues_url": "https://seeclickfix.com/api/v2/issues?request_types=7033&sort=distance"
+   },
+   "comment_url": "https://seeclickfix.com/api/v2/issues/9000001/comments",
+   "flag_url": "https://seeclickfix.com/api/v2/issues/9000001/flag",
+   "transitions": {
+    "close_url": "https://seeclickfix.com/api/v2/issues/9000001/close"
+   },
+   "media": {
+    "video_url": null,
+    "image_full": "https://seeclickfix.com/files/issue_images/9000001/example.jpg",
+    "image_square_100x100": "https://seeclickfix.com/files/issue_images/9000001/example_square.jpg",
+    "representative_image_url": "https://seeclickfix.com/files/issue_images/9000001/example.jpg"
+   },
+   "crm_issue_url": null,
+   "organization_issue_url": null,
+   "integrations": [],
+   "assignee": {
+    "id": 2,
+    "name": "Public Works - J. Example",
+    "role": "Verified Official",
+    "avatar": {
+     "full": "https://seeclickfix.com/images/no-avatar-100.png",
+     "square_100x100": "https://seeclickfix.com/images/no-avatar-100.png"
+    },
+    "witty_title": "",
+    "civic_points": 0
+   },
+   "questions": null,
+   "comments": []
+  }
+ ],
+ "metadata": {
+  "pagination": {
+   "entries": 13,
+   "page": 1,
+   "per_page": 100,
+   "pages": 1,
+   "next_page": null,
+   "next_page_url": null,
+   "previous_page": null,
+   "previous_page_url": null
+  }
+ },
+ "errors": {}
+}

@@ -74,11 +74,10 @@ def merge(cfg: HubConfig, sp: Spot, lists: Dict[str, List[Dict[str, Any]]]) -> L
             seen.add(cfg.canonical_code(str(s["service_code"])))
     extra = extra_member(cfg, sp)
     if extra:
-        road_codes = set(cfg.members[extra].road_categories)
         on_its_road = sp.road_member == extra
         for s in lists.get(extra) or []:
             code = str(s["service_code"])
-            if code in road_codes and not on_its_road:
+            if cfg.members[extra].is_road_category(code, s.get("service_name")) and not on_its_road:
                 continue
             canon = cfg.canonical_code(code)
             if canon in seen:
@@ -195,7 +194,7 @@ def plan(cfg: HubConfig, geo: GeoIndex, sp: Spot, tiles: List[Tuple[str, Dict[st
                             tile_member=mid)
         if target != mid:
             return Plan(action="redirect", redirect=town_redirect(town_answer), tile_member=mid)
-    d = decide(cfg, geo, mid, code, lat, lng)
+    d = decide(cfg, geo, mid, code, lat, lng, service_name=svc.get("service_name"))
     if d.action == "agency":
         return Plan(action="redirect", redirect=_agency_redirect(cfg, d.agency["id"], sp.road_name),
                     tile_member=mid)

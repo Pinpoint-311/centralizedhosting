@@ -90,14 +90,14 @@ class Decision:
 
 
 def decide(cfg: HubConfig, geo: GeoIndex, member_id: str, service_code: str,
-           lat: float, lng: float) -> Decision:
+           lat: float, lng: float, service_name: Optional[str] = None) -> Decision:
     """The final destination for a category picked at a point.
 
     Only a road category triggers the road check, so a "missed trash pickup"
     next to a county road stays with the town.
     """
     member = cfg.members[member_id]
-    if service_code in member.road_categories:
+    if member.is_road_category(service_code, service_name):
         road = geo.nearest_road(lat, lng, cfg.geodata.road_distance_m)
         if road and road.owner_code and road.owner_code in cfg.road_owners:
             owner = cfg.road_owners[road.owner_code]

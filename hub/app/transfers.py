@@ -87,7 +87,8 @@ def token_member(cfg, authorization: Optional[str]) -> Optional[str]:
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     found = None
     for mid, m in cfg.members.items():
-        if m.link_token_hash and hmac.compare_digest(digest, m.link_token_hash):
+        # Only a Pinpoint sends transfers (the config refuses a token for any other).
+        if m.is_pinpoint and m.link_token_hash and hmac.compare_digest(digest, m.link_token_hash):
             found = mid
     return found
 
@@ -113,7 +114,8 @@ def install(app: FastAPI, hub) -> None:
         caller, bad = authorize(request)
         if bad:
             return bad
-        others = [mid for mid in cfg.members if mid != caller]
+        # Transfers are between Pinpoints: a member on another provider is never a target.
+        others = [mid for mid in cfg.pinpoint_members() if mid != caller]
         states = await asyncio.gather(*(pp.transfer_status(mid) for mid in others))
         return [{"id": mid, "name": cfg.members[mid].display_name}
                 for mid, st in zip(others, states) if st["state"] == "ok" and st["accepts_transfers"]]
@@ -123,7 +125,7 @@ def install(app: FastAPI, hub) -> None:
         caller, bad = authorize(request)
         if bad:
             return bad
-        if target not in cfg.members or target == caller:
+        if target not in cfg.members or target == caller or not cfg.members[target].is_pinpoint:
             return _err(404, "unknown_target", "Unknown agency.")
         try:
             items = await pp.services(target)
@@ -159,7 +161,7 @@ def install(app: FastAPI, hub) -> None:
         target = body.target
         if target == caller:
             return _err(403, "own_agency", "A report cannot be transferred to its own agency.")
-        if target not in cfg.members:
+        if target not in cfg.members or not cfg.members[target].is_pinpoint:
             return _err(404, "unknown_target", "Unknown agency.")
         m = cfg.members[target]
 

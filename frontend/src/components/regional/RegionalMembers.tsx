@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Plus, Pencil, Trash2, Activity, KeyRound, Link2, Copy, Check } from 'lucide-react';
 
 import { api } from '../../services/api';
-import type { RegionalMember, RegionalMemberCheck, RegionalMemberInput, RegionalMemberKind } from '../../types';
-import { Button, Modal, Input, Select, Chip, Checkbox } from '../ui';
+import type {
+    RegionalMember, RegionalMemberCheck, RegionalMemberInput, RegionalMemberKind, RegionalSystemProvider,
+} from '../../types';
+import { Button, Modal, Input, Select, Textarea, Chip, Checkbox } from '../ui';
 import { useDialog } from '../DialogProvider';
 import { ImageUploadField } from '../BrandingSettings';
 import {
@@ -22,6 +24,18 @@ const KINDS: { kind: RegionalMemberKind; group: string; label: string }[] = [
     { kind: 'agency', group: 'Other agencies', label: 'Agency' },
 ];
 const kindLabel = (k: RegionalMemberKind) => KINDS.find(x => x.kind === k)?.label ?? k;
+
+/** The system a member runs: Pinpoint ('') or another provider. */
+type SystemChoice = '' | RegionalSystemProvider;
+const SYSTEMS: { value: SystemChoice; label: string }[] = [
+    { value: '', label: 'Pinpoint' },
+    { value: 'seeclickfix', label: 'SeeClickFix' },
+];
+const systemLabel = (m: RegionalMember) => SYSTEMS.find(x => x.value === (m.system?.provider ?? ''))?.label ?? m.system?.provider ?? 'Pinpoint';
+const isExternal = (m: RegionalMember) => m.kind === 'member' && !!m.system;
+const SEECLICKFIX_PORTAL = /^https:\/\/seeclickfix\.com\/web_portal\/[A-Za-z0-9_-]{6,64}\/?$/;
+const MAX_ORGANIZATIONS = 10;
+const linesToList = (text: string) => text.split('\n').map(s => s.trim()).filter(Boolean);
 
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -46,12 +60,16 @@ interface Form {
     road_categories: string;
     seal_url: string;
     sort_order: string;
+    system: SystemChoice;
+    portal_url: string;
+    organizations: string;
 }
 
 const EMPTY: Form = {
     kind: 'member', slug: '', display_name: '', municipality: '', is_host_agency: false,
     base_url: '', public_url: '', color: DEFAULT_COLOR, phone: '', email: '', website: '', note: '',
     tool_name: '', tool_url: '', aliases: '', road_categories: '', seal_url: '', sort_order: '0',
+    system: '', portal_url: '', organizations: '',
 };
 
 function toForm(m: RegionalMember): Form {
@@ -61,6 +79,8 @@ function toForm(m: RegionalMember): Form {
         color: m.color || DEFAULT_COLOR, phone: m.phone || '', email: m.email || '', website: m.website || '',
         note: m.note || '', tool_name: m.tool_name || '', tool_url: m.tool_url || '', aliases: listToText(m.aliases), road_categories: listToText(m.road_categories),
         seal_url: m.seal_url || '', sort_order: String(m.sort_order ?? 0),
+        system: m.system?.provider ?? '', portal_url: m.system?.portal_url || '',
+        organizations: (m.system?.organizations || []).join('\n'),
     };
 }
 
@@ -77,11 +97,15 @@ function toBody(f: Form): RegionalMemberInput {
     };
     if (f.kind === 'member') {
         Object.assign(body, {
-            municipality: t(f.municipality), is_host_agency: f.is_host_agency,
-            base_url: t(f.base_url), public_url: t(f.public_url),
+            municipality: t(f.municipality), public_url: t(f.public_url),
             aliases: textToList(f.aliases), road_categories: textToList(f.road_categories),
             seal_url: t(f.seal_url),
         });
+        if (f.system) {
+            body.system = { provider: f.system, portal_url: f.portal_url.trim(), organizations: linesToList(f.organizations) };
+        } else {
+            Object.assign(body, { system: null, is_host_agency: f.is_host_agency, base_url: t(f.base_url) });
+        }
     } else if (f.kind === 'non_member') {
         Object.assign(body, { municipality: t(f.municipality), email: t(f.email), website: t(f.website), note: t(f.note),
             tool_name: t(f.tool_name), tool_url: t(f.tool_url) });
@@ -92,6 +116,13 @@ function toBody(f: Form): RegionalMemberInput {
 }
 
 function CheckResult({ result }: { result: RegionalMemberCheck }) {
+    if (result.state === 'external') {
+        return (
+            <div className="flex flex-wrap gap-1" role="status" aria-label="Check result">
+                <Chip tone="neutral">Other system</Chip>
+            </div>
+        );
+    }
     return (
         <div className="flex flex-wrap gap-1" role="status" aria-label="Check result">
             <Chip tone={result.reachable ? 'success' : 'danger'}>{result.reachable ? 'Reachable' : 'Unreachable'}</Chip>
@@ -169,10 +200,17 @@ export default function RegionalMembers() {
 
     const slugError = form.slug && !SLUG.test(form.slug.trim()) ? 'Lowercase letters, digits, - or _' : undefined;
     const colorError = form.color && !COLOR.test(form.color.trim()) ? 'Use #rrggbb' : undefined;
+    const external = form.kind === 'member' && !!form.system;
+    const portalError = external && form.portal_url.trim() && !SEECLICKFIX_PORTAL.test(form.portal_url.trim())
+        ? 'Use https://seeclickfix.com/web_portal/…' : undefined;
+    const orgCount = linesToList(form.organizations).length;
+    const orgError = external && orgCount > MAX_ORGANIZATIONS ? `Up to ${MAX_ORGANIZATIONS}` : undefined;
+    const systemReady = !external || (!!form.portal_url.trim() && !portalError && orgCount > 0 && !orgError);
+    const formReady = !!form.display_name.trim() && !!form.slug.trim() && !slugError && !colorError && systemReady;
 
     const save = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!form.display_name.trim() || !form.slug.trim() || slugError || colorError) return;
+        if (!formReady) return;
         setSaving(true);
         setFormError(null);
         try {
@@ -181,7 +219,7 @@ export default function RegionalMembers() {
                 ? await api.updateRegionalMember(editing.id, body)
                 : await api.createRegionalMember(body);
             // A key typed while adding is stored once the member exists.
-            if (form.kind === 'member' && keyText.trim()) {
+            if (form.kind === 'member' && !external && keyText.trim()) {
                 saved = await api.setRegionalMemberKey(saved.id, keyText.trim());
             }
             replace(saved);
@@ -373,18 +411,21 @@ export default function RegionalMembers() {
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-1.5">
                                                     <Chip tone="accent">{kindLabel(m.kind)}</Chip>
-                                                    {m.is_host_agency && <Chip tone="info">Host</Chip>}
                                                     {m.kind === 'member' && (
+                                                        <Chip tone="neutral">{systemLabel(m)}</Chip>
+                                                    )}
+                                                    {m.is_host_agency && <Chip tone="info">Host</Chip>}
+                                                    {m.kind === 'member' && !isExternal(m) && (
                                                         m.has_api_key
                                                             ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
                                                             : <Chip tone="warning" icon={KeyRound}>No key</Chip>
                                                     )}
-                                                    {m.kind === 'member' && m.has_link_token && (
+                                                    {m.kind === 'member' && !isExternal(m) && m.has_link_token && (
                                                         <Chip tone="info" icon={Link2}>Link token</Chip>
                                                     )}
                                                 </div>
                                                 <div className="flex items-center gap-1 shrink-0">
-                                                    {m.kind === 'member' && (
+                                                    {m.kind === 'member' && !isExternal(m) && (
                                                         <Button
                                                             variant="secondary"
                                                             size="sm"
@@ -396,7 +437,7 @@ export default function RegionalMembers() {
                                                             Check
                                                         </Button>
                                                     )}
-                                                    {m.kind === 'member' && (
+                                                    {m.kind === 'member' && !isExternal(m) && (
                                                         <Button
                                                             variant="secondary"
                                                             size="sm"
@@ -490,6 +531,14 @@ export default function RegionalMembers() {
                         <Input label="Name in boundary data" value={form.municipality} onChange={e => set('municipality', e.target.value)} maxLength={200} />
                     )}
                     {form.kind === 'member' && (
+                        <Select
+                            label="System"
+                            value={form.system}
+                            onChange={e => set('system', e.target.value as SystemChoice)}
+                            options={SYSTEMS.map(x => ({ value: x.value, label: x.label }))}
+                        />
+                    )}
+                    {form.kind === 'member' && !external && (
                         <>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <Input label="Internal address" type="url" value={form.base_url} onChange={e => set('base_url', e.target.value)} placeholder="https://" />
@@ -499,6 +548,38 @@ export default function RegionalMembers() {
                                 <Checkbox checked={form.is_host_agency} onChange={e => set('is_host_agency', e.target.checked)} />
                                 Host agency
                             </label>
+                        </>
+                    )}
+                    {external && (
+                        <>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Input
+                                    label="Portal link"
+                                    type="url"
+                                    value={form.portal_url}
+                                    onChange={e => set('portal_url', e.target.value)}
+                                    placeholder="https://seeclickfix.com/web_portal/…"
+                                    error={portalError}
+                                    required
+                                    autoComplete="off"
+                                />
+                                <Input
+                                    label="Public page"
+                                    type="url"
+                                    value={form.public_url}
+                                    onChange={e => set('public_url', e.target.value)}
+                                    placeholder="Portal map"
+                                />
+                            </div>
+                            <Textarea
+                                label="Organizations"
+                                value={form.organizations}
+                                onChange={e => set('organizations', e.target.value)}
+                                helperText="One per line"
+                                error={orgError}
+                                required
+                                rows={3}
+                            />
                         </>
                     )}
                     <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-start">
@@ -551,7 +632,7 @@ export default function RegionalMembers() {
                     )}
                     <Input label="Order" type="number" value={form.sort_order} onChange={e => set('sort_order', e.target.value)} />
 
-                    {form.kind === 'member' && (
+                    {form.kind === 'member' && !external && (
                         <div className="rounded-lg bg-white/5 border border-white/10 p-4 space-y-3">
                             <div className="flex items-center justify-between gap-3">
                                 <p className="text-sm font-medium text-white">Front door key</p>
@@ -581,7 +662,7 @@ export default function RegionalMembers() {
 
                     <div className="flex justify-end gap-3 pt-4">
                         <Button variant="ghost" onClick={close}>Cancel</Button>
-                        <Button type="submit" isLoading={saving} disabled={!form.display_name.trim() || !form.slug.trim() || !!slugError || !!colorError}>
+                        <Button type="submit" isLoading={saving} disabled={!formReady}>
                             {editing ? 'Save' : 'Add member'}
                         </Button>
                     </div>

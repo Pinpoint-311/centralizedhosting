@@ -26,7 +26,9 @@ from .geo import GeoIndex
 from .geocode import GeocodeError, Geocoder
 from .logs import setup_logging
 from .media import MediaError, validate_photos
+from . import __version__
 from .pinpoint import Pinpoint, UpstreamError
+from .providers import build_providers
 from . import portal_api, transfers
 from .ratelimit import ClientIP, SlidingWindow, bucket_for
 from .routing import Decision, allowed_members, decide, member_public, resolve
@@ -82,8 +84,10 @@ MAP_CSP: Dict[str, Dict[str, str]] = {
 }
 
 
-def build_csp(map_provider: Optional[str], script_hashes: Optional[List[str]] = None) -> str:
-    """Self only, plus one map vendor when the page has a map.
+def build_csp(map_provider: Optional[str], script_hashes: Optional[List[str]] = None,
+              frame_origins: Optional[List[str]] = None) -> str:
+    """Self only, plus one map vendor when the page has a map, plus the report
+    form origins of other providers (frame-src) when a member uses one.
 
     With a map: the vendor's hosts, 'unsafe-eval' (the SDKs need it; the town
     portal grants it for the same reason), and inline styles (the SDKs inject
@@ -95,7 +99,7 @@ def build_csp(map_provider: Optional[str], script_hashes: Optional[List[str]] = 
     def src(*parts: str) -> str:
         return " ".join(p for p in parts if p)
 
-    return "; ".join([
+    return "; ".join(p for p in [
         "default-src 'self'",
         src("script-src 'self'", *(script_hashes or []), v and "'unsafe-eval'", v and v["script"]),
         src("style-src 'self'", v and "'unsafe-inline'", v and v["style"]),
@@ -104,12 +108,15 @@ def build_csp(map_provider: Optional[str], script_hashes: Optional[List[str]] = 
         src("font-src 'self'", v and v["font"]),
         # 'self' for the portal's own service worker (/sw.js).
         src("worker-src 'self'", v["worker"].replace("'self'", "").strip() if v else ""),
+        # Unset (falls back to default-src 'self') unless a member's provider
+        # form is embedded; then that origin only.
+        frame_origins and src("frame-src 'self'", *frame_origins),
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",
         "frame-ancestors 'none'",
         "manifest-src 'self'",
-    ])
+    ] if p)
 
 
 PHOTO_SCREEN = "/api/open311/v2/photos/screen"
@@ -255,7 +262,7 @@ class Guard:
         finally:
             if path != "/health":
                 log.info("request", extra={
-                    "method": method, "path": path if path.startswith(("/api/", "/static/", "/assets/")) or path in (
+                    "method": method, "path": path if path.startswith(("/api/", "/static/", "/assets/", "/media/")) or path in (
                         "/", "/find", "/county", "/privacy", "/terms", "/accessibility") else "(other)",
                     "status": status_holder["status"],
                     "ms": int((time.monotonic() - started) * 1000)})
@@ -266,18 +273,22 @@ class Hub:
     def __init__(self, cfg: HubConfig, keys: Dict[str, Optional[str]], db_path: str,
                  transport: Optional[httpx.AsyncBaseTransport] = None,
                  geocode_transport: Optional[httpx.AsyncBaseTransport] = None,
-                 geo: Optional[GeoIndex] = None, script_hashes: Optional[List[str]] = None):
+                 geo: Optional[GeoIndex] = None, script_hashes: Optional[List[str]] = None,
+                 provider_transport: Optional[httpx.AsyncBaseTransport] = None):
         self.cfg = cfg
         self.geo = geo or GeoIndex.from_files(
             cfg.geodata.municipalities_path, cfg.geodata.municipality_name_property,
             cfg.geodata.roads_path, cfg.geodata.road_owner_property, cfg.geodata.road_name_property)
         self.pinpoint = Pinpoint(cfg, keys, transport=transport)
+        # Members on other systems (SeeClickFix): one client per provider in use.
+        self.providers = build_providers(cfg, self.geo, transport=provider_transport)
+        frames = sorted({o for prov in self.providers.values() for o in prov.frame_origins})
         self.geocoder = Geocoder(cfg, transport=geocode_transport)
         self.index = RequestIndex(db_path)
         self.limiter = SlidingWindow()
         self.client_ip = ClientIP(cfg.proxy_trusted_cidrs)
         hdrs = [
-            ("content-security-policy", build_csp(cfg.frontdoor.map_provider, script_hashes)),
+            ("content-security-policy", build_csp(cfg.frontdoor.map_provider, script_hashes, frames)),
             ("x-content-type-options", "nosniff"),
             ("referrer-policy", "strict-origin-when-cross-origin"),
             ("permissions-policy", "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"),
@@ -341,7 +352,7 @@ class Hub:
         bad = self.check_point(body.lat, body.lng)
         if bad:
             return bad
-        if body.member not in self.cfg.members:
+        if body.member not in self.cfg.members or not self.cfg.members[body.member].is_pinpoint:
             return _err(400, "unknown_member", "Unknown service provider.")
         allowed = allowed_members(self.cfg, self.geo, body.lat, body.lng)
         if body.member not in allowed:
@@ -374,8 +385,15 @@ class Hub:
         return _err(502, "unavailable", f"{m.display_name} is not responding. Please try again in a few minutes.",
                     member=member_public(self.cfg, mid))
 
+    def provider_for(self, mid: str):
+        """The provider client of a member on another system; None for a Pinpoint."""
+        m = self.cfg.members.get(mid)
+        return self.providers.get(m.provider) if m and not m.is_pinpoint else None
+
     async def aclose(self):
         await self.pinpoint.aclose()
+        for prov in self.providers.values():
+            await prov.aclose()
         await self.geocoder.aclose()
         self.index.close()
 
@@ -479,7 +497,8 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                db_path: Optional[str] = None, transport: Optional[httpx.AsyncBaseTransport] = None,
                geocode_transport: Optional[httpx.AsyncBaseTransport] = None,
                geo: Optional[GeoIndex] = None, web_dir: Optional[Path] = None,
-               seals: Optional[Dict[str, Tuple[bytes, str]]] = None) -> FastAPI:
+               seals: Optional[Dict[str, Tuple[bytes, str]]] = None,
+               provider_transport: Optional[httpx.AsyncBaseTransport] = None) -> FastAPI:
     setup_logging()
     web_dir = Path(web_dir or WEB_DIR)
     index_file = web_dir / "index.html"
@@ -490,7 +509,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
     db_path = db_path or os.environ.get("HUB_DB_PATH", "/data/hub.sqlite3")
     hashes = portal_api.inline_script_hashes(index_file.read_text(encoding="utf-8")) if index_file.is_file() else []
     hub = Hub(cfg, keys, db_path, transport=transport, geocode_transport=geocode_transport, geo=geo,
-              script_hashes=hashes)
+              script_hashes=hashes, provider_transport=provider_transport)
     hub.seal_images = seals or {}
 
     @asynccontextmanager
@@ -546,6 +565,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         # never waits on a town (Docker calls it every 30 s).
         if (probe["task"] is None or probe["task"].done()) and time.monotonic() - probe["at"] > 300:
             probe["at"] = time.monotonic()
+            # Pinpoint members only: another provider is only ever asked on demand.
             probe["task"] = asyncio.create_task(hub.pinpoint.probe_all())
         # Per-town detail only from inside the container (Docker's own check,
         # an operator's `docker exec`): loopback, and not relayed by the proxy,
@@ -553,10 +573,15 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         if not _local(request):
             return {"status": "ok"}
         members = {}
-        for mid in cfg.members:
+        for mid, m in cfg.members.items():
+            prov = hub.provider_for(mid)
+            if prov is not None:
+                when, state = prov.health().get(mid, (None, "unknown"))
+                members[mid] = {"state": state, "checked": when, "provider": m.provider}
+                continue
             when, state = hub.pinpoint.health.get(mid, (None, "unknown"))
             members[mid] = {"state": state, "checked": when, "key_configured": bool(keys.get(mid))}
-        return {"status": "ok", "members": members}
+        return {"status": "ok", "version": __version__, "members": members}
 
     # ---- config + map data
     @app.get("/api/config")
@@ -588,7 +613,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
     # ---- what
     @app.get("/api/services/{member}")
     async def services(member: str, scope: Optional[str] = Query(None, pattern="^(all|road)$")):
-        if member not in cfg.members:
+        if member not in cfg.members or not cfg.members[member].is_pinpoint:
             return _err(404, "unknown_member", "Unknown service provider.")
         try:
             items = await hub.pinpoint.services(member)
@@ -713,7 +738,8 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                        from_: Optional[str] = Query(None, alias="from", max_length=10),
                        to: Optional[str] = Query(None, max_length=10)):
         # Each town once, whatever the query repeats.
-        selected = list(dict.fromkeys(t for t in (towns or "").split(",") if t)) or list(cfg.members)
+        # Partner sharing is a Pinpoint feature: members on other providers are not in it.
+        selected = list(dict.fromkeys(t for t in (towns or "").split(",") if t)) or cfg.pinpoint_members()
         unknown = [t for t in selected if t not in cfg.members]
         if unknown:
             return _err(400, "unknown_member", "Unknown town in filter.")

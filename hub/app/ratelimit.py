@@ -111,6 +111,8 @@ class SlidingWindow:
 
 
 def bucket_for(method: str, path: str) -> Optional[str]:
+    if path.startswith("/media/"):  # photos fetched from another provider on a visitor's behalf
+        return "default"
     if not path.startswith("/api/"):
         return None
     if path in ("/api/submit", "/api/open311/v2/portal/requests") and method == "POST":

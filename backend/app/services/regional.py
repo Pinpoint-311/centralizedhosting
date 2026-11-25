@@ -86,8 +86,79 @@ class RegionalSettingsModel(_Strict):
     overview_days: int = Field(90, ge=1, le=366)
 
 
+# ---------------------------------------------------------------------------
+# Members on another system
+# ---------------------------------------------------------------------------
+# A member whose town runs another system keeps it in regional_members.system:
+# {"provider": <one of SYSTEMS>, ...that provider's fields}. Each provider has
+# one validator here, which returns the stored form; adding a provider means
+# adding one function and one entry in SYSTEMS.
+
+_SEECLICKFIX_PORTAL = re.compile(r"^https://seeclickfix\.com/web_portal/[A-Za-z0-9_-]{6,64}/?$")
+
+
+def _organizations(value: Any) -> List[str]:
+    if not isinstance(value, list) or not 1 <= len(value) <= 10:
+        raise ValueError("organizations must list 1 to 10 names")
+    out: List[str] = []
+    for name in value:
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
+            raise ValueError("each organization must be a name of 1 to 200 characters")
+        out.append(name.strip())
+    return out
+
+
+def _seeclickfix(raw: Dict[str, Any]) -> Dict[str, Any]:
+    allowed = {"provider", "portal_url", "organizations"}
+    extra = set(raw) - allowed
+    if extra:
+        raise ValueError(f"unknown field(s) for seeclickfix: {', '.join(sorted(extra))}")
+    portal = raw.get("portal_url")
+    if not isinstance(portal, str) or not _SEECLICKFIX_PORTAL.match(portal.strip()):
+        raise ValueError("portal_url must be https://seeclickfix.com/web_portal/<token>")
+    return {"provider": "seeclickfix", "portal_url": portal.strip().rstrip("/"),
+            "organizations": _organizations(raw.get("organizations"))}
+
+
+SYSTEMS = {"seeclickfix": _seeclickfix}
+
+
+def validate_system(raw: Any) -> Optional[Dict[str, Any]]:
+    """The stored form of a member's other system, or None for Pinpoint."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("system must be an object")
+    provider = raw.get("provider")
+    if provider not in SYSTEMS:
+        raise ValueError(f"system.provider must be one of: {', '.join(sorted(SYSTEMS))}")
+    return SYSTEMS[provider](raw)
+
+
+def default_public_url(system: Dict[str, Any]) -> Optional[str]:
+    """Where residents follow requests when the console names no page."""
+    if system.get("provider") == "seeclickfix":
+        return system["portal_url"] + "/issues/map"
+    return None
+
+
+def member_system(row) -> Optional[Dict[str, Any]]:
+    """The member's other system, if app/api/regional.py attached one (the
+    column is not mapped, see models.RegionalMember). None: Pinpoint."""
+    value = vars(row).get("system")
+    return value if isinstance(value, dict) and value.get("provider") in SYSTEMS else None
+
+
+def is_external(row) -> bool:
+    """A member on another system: nothing Pinpoint-specific applies to it
+    (key, link token, check, operations, transfers, portal)."""
+    return getattr(row, "kind", None) == "member" and member_system(row) is not None
+
+
 class MemberIn(_Strict):
-    """Create or update a member. Fields that don't apply to a kind are cleared."""
+    """Create or update a member. Fields that don't apply to a kind are cleared.
+    `system`: null (or left out on create) for a Pinpoint member; on update,
+    left out keeps the current one and null switches back to Pinpoint."""
     slug: Optional[str] = None
     kind: Optional[Literal["member", "non_member", "agency"]] = None
     display_name: Optional[str] = Field(None, min_length=1, max_length=200)
@@ -106,6 +177,12 @@ class MemberIn(_Strict):
     road_categories: Optional[List[str]] = None
     seal_url: Optional[str] = Field(None, max_length=500)
     sort_order: Optional[int] = None
+    system: Optional[Dict[str, Any]] = None
+
+    @field_validator("system")
+    @classmethod
+    def _system(cls, v):
+        return validate_system(v)
 
     @field_validator("slug")
     @classmethod
@@ -148,6 +225,7 @@ def describe_member(row) -> Dict[str, Any]:
     out["road_categories"] = list(row.road_categories or [])
     out["has_api_key"] = bool(row.api_key_encrypted)
     out["has_link_token"] = bool(link_token_hash(row))
+    out["system"] = member_system(row) if row.kind == "member" else None
     out["created_at"] = row.created_at
     out["updated_at"] = row.updated_at
     return out
@@ -170,17 +248,31 @@ def build_hub_config(settings: RegionalSettingsModel, members: List[Any],
                      decrypt) -> Dict[str, Any]:
     """The front door's config: hub/app/config.py's HubConfig without the parts
     that stay with the front door's own deployment (geodata, proxy ranges,
-    strings), plus the keys it presents to each member. A member without a
-    stored key is left out and named in `skipped`: the front door could not
-    file with it."""
+    strings), plus the keys it presents to each member. A Pinpoint member
+    without a stored key is left out and named in `skipped`: the front door
+    could not file with it. A member on another system carries `provider` and
+    that provider's block instead of an address and key; Pinpoint members carry
+    no `provider`, so a front door that predates it reads them as before."""
     area = settings.area
     out_members: Dict[str, Any] = {}
     non_members: Dict[str, Any] = {}
     agencies: Dict[str, Any] = {}
     api_keys: Dict[str, str] = {}
     skipped: List[str] = []
+    external: set = set()
     for m in sorted(members, key=lambda r: (r.sort_order or 0, r.display_name)):
-        if m.kind == "member":
+        system = member_system(m) if m.kind == "member" else None
+        if system is not None:
+            external.add(m.slug)
+            out_members[m.slug] = {
+                "display_name": m.display_name, "municipality": m.municipality or None,
+                "public_url": m.public_url or default_public_url(system),
+                "color": m.color, "phone": m.phone, "road_categories": list(m.road_categories or []),
+                "is_county": False, "aliases": list(m.aliases or []), "seal_url": m.seal_url,
+                "provider": system["provider"],
+                system["provider"]: {k: v for k, v in system.items() if k != "provider"},
+            }
+        elif m.kind == "member":
             key = decrypt(m.api_key_encrypted) if m.api_key_encrypted else None
             if not key or not m.base_url or not m.public_url:
                 skipped.append(m.slug)
@@ -204,9 +296,12 @@ def build_hub_config(settings: RegionalSettingsModel, members: List[Any],
             }
         else:
             agencies[m.slug] = {"name": m.display_name, "phone": m.phone, "url": m.website, "note": m.note}
+    # Road owners and the portal are Pinpoint instances the front door files
+    # with; a member on another system cannot be either.
+    pinpoint = set(out_members) - external
     road_owners = {code: owner.model_dump(exclude_none=True) for code, owner in settings.road_owners.items()
-                   if (owner.member in out_members) or (owner.agency in agencies)}
-    portal = settings.frontdoor.portal_member if settings.frontdoor.portal_member in out_members else None
+                   if (owner.member in pinpoint) or (owner.agency in agencies)}
+    portal = settings.frontdoor.portal_member if settings.frontdoor.portal_member in pinpoint else None
     config = {
         "county": {
             "name": area.name, "short_name": area.short_name or area.name,

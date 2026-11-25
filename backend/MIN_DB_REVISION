@@ -17,7 +17,14 @@
 # expand case. Get it wrong in the safe direction: naming a NEWER revision only
 # blocks a rollout, while naming an older one lets a broken build reach towns.
 #
-# Head is b1d3f5a7c9e2 (regional_operations) -- two new tables used only by the
+# Head is c4e6a8b0d2f3 (regional_member_system) -- one nullable JSON column,
+# regional_members.system (a member on another system). Expand: the ORM does
+# not map it and app/api/regional.py asks app/db/schema_features first.
+# TODO(release): the value below was deliberately not changed with this
+# migration; tests/test_host_provided_credentials.py and
+# tests/test_platform_feedback.py expect the head's parent (b1d3f5a7c9e2).
+#
+# Before that, head was b1d3f5a7c9e2 (regional_operations) -- two new tables used only by the
 # regional console (regional_operations, regional_operation_steps), two columns
 # on regional_partnership (host_operations with a server default of false, a
 # nullable recovery_email) and a nullable users.expires_at. Expand: the ORM

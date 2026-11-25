@@ -2063,6 +2063,10 @@ class RegionalMember(Base):
     # schema before it.
     link_token_prefix = Column(String(16), nullable=True)
     link_token_hash = Column(String(64), nullable=True)
+    # A member whose town runs another system: provider and how the front door
+    # shows it (app/services/regional.py, SYSTEMS). Null: a Pinpoint instance.
+    # Not mapped either, for the same reason as the link token columns.
+    system = Column(JSON, nullable=True)
     sort_order = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -2070,7 +2074,7 @@ class RegionalMember(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('member', 'non_member', 'agency')", name="ck_regional_members_kind"),
     )
-    __mapper_args__ = {"exclude_properties": ["link_token_prefix", "link_token_hash"]}
+    __mapper_args__ = {"exclude_properties": ["link_token_prefix", "link_token_hash", "system"]}
 
 
 class RegionalAgreement(Base):

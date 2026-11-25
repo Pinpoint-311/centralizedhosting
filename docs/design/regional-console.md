@@ -49,6 +49,7 @@ entered in the console.
 | road_categories | list[str] | Category codes the member handles on roads it owns. |
 | seal_url | str? | Image from the existing image upload. |
 | has_api_key | bool | Read-only. The key itself is write-only and stored encrypted. |
+| system | object? | member only. Null: a Pinpoint instance. Otherwise the other system the town runs; see "Members on other systems". |
 | sort_order | int | |
 | created_at, updated_at | datetime | |
 
@@ -136,6 +137,59 @@ stay with the front door's own deployment (`geodata`, `proxy_trusted_cidrs`,
 `county` is the front door's existing name for the service area; the console
 calls it `area`. Members without a key are left out of `members` (the front
 door cannot file with them) and reported in `skipped`.
+
+## Members on other systems
+
+A member whose town runs another system keeps its row (`kind: "member"`) with
+`regional_members.system` set. First provider: SeeClickFix.
+
+```json
+{"provider": "seeclickfix",
+ "portal_url": "https://seeclickfix.com/web_portal/<token>",
+ "organizations": ["<organization name as SeeClickFix labels it>", ...]}
+```
+
+- Validation (`app/services/regional.py`, `SYSTEMS`: one function per
+  provider): `provider` is a known provider; `portal_url` matches
+  `^https://seeclickfix\.com/web_portal/[A-Za-z0-9_-]{6,64}/?$` and is stored
+  without the trailing slash; `organizations` is 1-10 names of 1-200
+  characters. Anything else is a 422.
+- Members API: `system` is accepted and returned. Left out on update keeps
+  it; `null` switches back to Pinpoint. Such a member has no `base_url`, front
+  door key, link token or host-agency flag: they are cleared when it is set,
+  and the audit entry says so (`key_cleared`, `link_cleared`). `public_url`
+  defaults to `portal_url + "/issues/map"`. A member with an open hosting
+  operation cannot be moved to another system (409 `operation_open`).
+- `hub-config`: the member is emitted without `base_url`, `api_key_env` or
+  `link_token_hash`, and is not in `skipped`:
+
+  ```json
+  {"display_name", "municipality", "public_url", "color", "phone", "road_categories",
+   "is_county": false, "aliases", "seal_url", "provider": "seeclickfix",
+   "seeclickfix": {"portal_url", "organizations"}}
+  ```
+
+  Pinpoint members carry no `provider`, so a front door that predates it reads
+  an all-Pinpoint config as before. Such a member is never the portal member
+  or a road owner (dropped from the config; `PUT /settings` answers 422
+  `external_system`).
+- Pinpoint-only actions refuse it: `PUT /members/{id}/api-key` and
+  `POST /members/{id}/link-token` answer 409 `external_system`;
+  `POST /members/{id}/check` calls nothing and answers `{"state": "external",
+  "provider", ...}`; `POST /operations` and approving one answer 409
+  `external_system`. Transfers target only members with a link token, which
+  such a member never has.
+- Schema: added by migration `c4e6a8b0d2f3` (nullable, not mapped by the ORM).
+  Before it runs, every member reads as Pinpoint and setting `system` answers
+  503; the previous build runs on the new schema unchanged.
+- Console: Members has a System select (Pinpoint, SeeClickFix). SeeClickFix
+  shows Portal link and Organizations (one per line) in place of the address,
+  host flag and key; the list shows each member's system and offers Check and
+  Link token only for Pinpoint members.
+
+Example: Lakemoor Township runs SeeClickFix. The front door lists its
+categories and public requests from SeeClickFix and ends with SeeClickFix's
+own report form.
 
 ## Front door
 

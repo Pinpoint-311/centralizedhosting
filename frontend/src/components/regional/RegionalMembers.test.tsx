@@ -162,4 +162,82 @@ describe('RegionalMembers', () => {
         expect(await within(dialogEl).findByText('No token')).toBeTruthy();
         expect(within(dialogEl).getByRole('button', { name: 'Issue' })).toBeTruthy();
     });
+
+    describe('members on another system', () => {
+        const portal = 'https://seeclickfix.com/web_portal/AbC123xyz';
+        const lakemoor = {
+            ...base, id: 4, slug: 'lakemoor', kind: 'member' as const, display_name: 'Lakemoor',
+            public_url: `${portal}/issues/map`,
+            system: { provider: 'seeclickfix' as const, portal_url: portal, organizations: ['Lakemoor Township'] },
+        };
+
+        it('shows the system on each member and no Pinpoint actions for another system', async () => {
+            api.getRegionalMembers.mockResolvedValue([alpha, lakemoor, beta, gamma]);
+            render(<RegionalMembers />);
+            const members = await screen.findByRole('region', { name: 'Members' });
+            expect(within(members).getByText('SeeClickFix')).toBeTruthy();
+            expect(within(members).getByText('Pinpoint')).toBeTruthy();
+            expect(within(members).getAllByText(/Key stored|No key/)).toHaveLength(1);
+            expect(screen.queryByRole('button', { name: 'Check Lakemoor' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Link token for Lakemoor' })).toBeNull();
+            expect(screen.getByRole('button', { name: 'Check Alpha' })).toBeTruthy();
+        });
+
+        it('swaps the address and key fields for the portal link and organizations', async () => {
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Add member' }));
+            const dialogEl = await screen.findByRole('dialog');
+            expect(within(dialogEl).queryByLabelText(/^Portal link/)).toBeNull();
+            fireEvent.change(within(dialogEl).getByLabelText('System'), { target: { value: 'seeclickfix' } });
+            expect(within(dialogEl).getByLabelText(/^Portal link/)).toBeTruthy();
+            expect(within(dialogEl).getByLabelText(/^Organizations/)).toBeTruthy();
+            expect(within(dialogEl).queryByLabelText('Internal address')).toBeNull();
+            expect(within(dialogEl).queryByLabelText('Front door key')).toBeNull();
+            expect(within(dialogEl).queryByText('Host agency')).toBeNull();
+        });
+
+        it('creates a SeeClickFix member with its portal and organizations, and no address or key', async () => {
+            api.createRegionalMember.mockResolvedValue({ ...lakemoor, id: 9 });
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Add member' }));
+            const dialogEl = await screen.findByRole('dialog');
+            await userEvent.type(within(dialogEl).getByLabelText(/^Name(?! in)/), 'Lakemoor');
+            await userEvent.type(within(dialogEl).getByLabelText(/^ID/), 'lakemoor');
+            await userEvent.type(within(dialogEl).getByLabelText('Internal address'), 'http://lakemoor-api:8000');
+            fireEvent.change(within(dialogEl).getByLabelText('System'), { target: { value: 'seeclickfix' } });
+            const submit = within(dialogEl).getByRole('button', { name: 'Add member' }) as HTMLButtonElement;
+            expect(submit.disabled).toBe(true);
+            await userEvent.type(within(dialogEl).getByLabelText(/^Portal link/), 'https://example.com/x');
+            expect(await within(dialogEl).findByText(/Use https:\/\/seeclickfix\.com/)).toBeTruthy();
+            await userEvent.clear(within(dialogEl).getByLabelText(/^Portal link/));
+            await userEvent.type(within(dialogEl).getByLabelText(/^Portal link/), portal);
+            await userEvent.type(within(dialogEl).getByLabelText(/^Organizations/), 'Lakemoor Township{enter}{enter}Lakemoor Water ');
+            expect(submit.disabled).toBe(false);
+            await userEvent.click(submit);
+            await waitFor(() => expect(api.createRegionalMember).toHaveBeenCalled());
+            const body = api.createRegionalMember.mock.calls[0][0];
+            expect(body).toMatchObject({
+                kind: 'member', slug: 'lakemoor',
+                system: { provider: 'seeclickfix', portal_url: portal, organizations: ['Lakemoor Township', 'Lakemoor Water'] },
+            });
+            expect(body).not.toHaveProperty('base_url');
+            expect(body).not.toHaveProperty('is_host_agency');
+            expect(api.setRegionalMemberKey).not.toHaveBeenCalled();
+        });
+
+        it('edits an existing one and can switch it back to Pinpoint', async () => {
+            api.getRegionalMembers.mockResolvedValue([lakemoor]);
+            api.updateRegionalMember.mockResolvedValue({ ...lakemoor, system: null });
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Edit Lakemoor' }));
+            const dialogEl = await screen.findByRole('dialog');
+            expect((within(dialogEl).getByLabelText(/^Portal link/) as HTMLInputElement).value).toBe(portal);
+            expect((within(dialogEl).getByLabelText(/^Organizations/) as HTMLTextAreaElement).value).toBe('Lakemoor Township');
+            fireEvent.change(within(dialogEl).getByLabelText('System'), { target: { value: '' } });
+            expect(within(dialogEl).getByLabelText('Internal address')).toBeTruthy();
+            await userEvent.click(within(dialogEl).getByRole('button', { name: 'Save' }));
+            await waitFor(() => expect(api.updateRegionalMember).toHaveBeenCalled());
+            expect(api.updateRegionalMember.mock.calls[0][1]).toMatchObject({ system: null });
+        });
+    });
 });

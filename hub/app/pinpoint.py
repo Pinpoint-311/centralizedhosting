@@ -207,7 +207,10 @@ class Pinpoint:
         await self.client.aclose()
 
     def _url(self, mid: str, path: str) -> str:
-        return self.cfg.members[mid].base_url + path
+        base = self.cfg.members[mid].base_url
+        if not base:  # a member on another provider: nothing to call here
+            raise UpstreamError("unavailable")
+        return base + path
 
     def _mark(self, mid: str, state: str) -> None:
         self.health[mid] = (datetime.now(timezone.utc).isoformat(timespec="seconds"), state)
@@ -336,7 +339,7 @@ class Pinpoint:
         """
         async def fetch():
             key = self.keys.get(mid)
-            if not key:
+            if not key or not self.cfg.members[mid].is_pinpoint:
                 return {"state": "unavailable", "accepts_transfers": False}
             try:
                 resp = await self._get(mid, "/api/regional/partnership/status", headers={"X-API-Key": key})
@@ -369,6 +372,10 @@ class Pinpoint:
 
     async def partner_requests(self, mid: str, since: str) -> Dict[str, Any]:
         """{"state": ok|not_shared|unavailable|misconfigured, "requests": [...], "truncated": bool}"""
+        if not self.cfg.members[mid].is_pinpoint:
+            # Another provider's requests are read from it (providers.py), never here.
+            return {"state": "not_shared", "requests": []}
+
         async def fetch():
             key = self.keys.get(mid)
             if not key:
@@ -419,6 +426,8 @@ class Pinpoint:
             headers["Content-Type"] = content_type
         if client_ip:
             headers["X-Forwarded-For"] = client_ip
+        if not self.cfg.members[mid].is_pinpoint:
+            return None
         try:
             return await self.client.request(method, self._url(mid, path), params=params, content=content,
                                              headers=headers, timeout=httpx.Timeout(timeout))
@@ -542,7 +551,7 @@ class Pinpoint:
         at = self.not_found.get(k)
         if at is not None and time.monotonic() - at < NOT_FOUND_TTL:
             return None
-        mids = list(self.cfg.members)
+        mids = self.cfg.pinpoint_members()
         found = await asyncio.gather(*(self.probe_token(m, srid) for m in mids))
         hits = [m for m, ok in zip(mids, found) if ok]
         if len(hits) == 1:
@@ -563,7 +572,7 @@ class Pinpoint:
                 self._mark(mid, "unreachable")
                 return
             self._mark(mid, "ok" if resp.status_code == 200 else f"error {resp.status_code}")
-        await asyncio.gather(*(one(m) for m in self.cfg.members))
+        await asyncio.gather(*(one(m) for m in self.cfg.pinpoint_members()))
 
 
 _DATATYPES = {"string", "text", "number", "datetime", "singlevaluelist", "multivaluelist"}

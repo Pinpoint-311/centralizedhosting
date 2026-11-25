@@ -39,6 +39,7 @@ import PlatformFeedback from '../components/PlatformFeedback';
 import LanguageSelector from '../components/LanguageSelector';
 import StaffDashboardMap from '../components/StaffDashboardMap';
 import WithinTownCard, { TownChip } from '../components/WithinTownCard';
+import ExternalFormStep, { isExternalFormService } from '../components/ExternalFormStep';
 import SpotNotice from '../components/SpotNotice';
 import SpotMismatchNotice, { type SpotMismatchKind } from '../components/SpotMismatchNotice';
 import HandlerSection from '../components/HandlerSection';
@@ -46,7 +47,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useTranslation } from '../context/TranslationContext';
 import { useAnnounce } from '../context/AccessibilityContext';
 import { api, MapLayer } from '../services/api';
-import { ServiceDefinition, ServiceRequestCreate, ServiceRequest, LocationResolution, RegionOutline } from '../types';
+import { ServiceDefinition, ServiceRequestCreate, ServiceRequest, LocationResolution, RegionOutline, ExternalForm } from '../types';
 import { usePageNavigation } from '../hooks/usePageNavigation';
 import {
     saveResidentDraft,
@@ -461,6 +462,10 @@ export default function ResidentPortal() {
     // clerk's own, so the notice can avoid restating its own heading.
     const [blockMessageIsDefault, setBlockMessageIsDefault] = useState(false);
     const [blockContacts, setBlockContacts] = useState<RedirectContact[]>([]);
+    // Front door only: the road check's word on a category finished on another
+    // system's form (its form, or null when the report goes elsewhere here).
+    // undefined = no word, so the category's own routing_config applies.
+    const [externalOverride, setExternalOverride] = useState<ExternalForm | null | undefined>(undefined);
 
     // Custom question answers
     const [customAnswers, setCustomAnswers] = useState<Record<string, string | string[]>>({});
@@ -659,6 +664,7 @@ export default function ResidentPortal() {
         setIsBlocked(false);
         setBlockMessage('');
         setBlockContacts([]);
+        setExternalOverride(undefined);
         setSelectedAsset(null); // Reset asset selection for new category
 
         // Check if third-party only service - block immediately
@@ -806,7 +812,9 @@ export default function ResidentPortal() {
      * enforcement point -- and it fails open: a check that errors never blocks.
      */
     const checkRoadBasedBlocking = useCallback(async (service: ServiceDefinition, lat?: number, lng?: number) => {
-        if (service.routing_mode !== 'road_based') return;
+        // An external-form category (front door only) is checked too: a state
+        // highway or a county road still decides who takes it.
+        if (service.routing_mode !== 'road_based' && !isExternalFormService(service)) return;
         const seq = ++roadCheckSeq.current;
         try {
             const result = await api.roadCheck(service.service_code, lat, lng);
@@ -819,6 +827,7 @@ export default function ResidentPortal() {
                 if (result.blocked) visit.blockedSeen = true;
             }
             setDetectedRoad(result.detected_road);
+            setExternalOverride(result.external_form);
             setIsBlocked(result.blocked);
             setBlockMessage(result.blocked ? result.message : '');
             setBlockMessageIsDefault(Boolean(result.blocked && result.message_is_default));
@@ -1117,6 +1126,14 @@ export default function ResidentPortal() {
         if (attachedPhotos.length > 0) setPhotosToReadd(0);
     }, [attachedPhotos.length]);
 
+
+    // Front door only (see ExternalFormStep): the road check's answer when it
+    // gave one, else the category's own. Towns never send either.
+    const externalForm: ExternalForm | null = locationFirst && selectedService
+        ? (externalOverride !== undefined ? externalOverride : selectedService.routing_config?.external_form ?? null)
+        : null;
+    const externalBlocked = Boolean(locationFirst && selectedService && isBlocked
+        && (externalForm || isExternalFormService(selectedService)));
 
     const getIcon = (iconName: string) => {
         const IconComponent = categoryIconFor(iconName);
@@ -1713,8 +1730,34 @@ export default function ResidentPortal() {
                                     />
                                 )}
 
+                                {/* Front door only: a category the town takes on its own
+                                    system's form. Redirected (a state highway): the notice.
+                                    Otherwise that form, embedded, with the pin filled in. */}
+                                {externalBlocked && (
+                                    <RedirectNotice
+                                        variant="road"
+                                        jurisdiction={blockJurisdiction}
+                                        message={blockMessage}
+                                        messageIsDefault={blockMessageIsDefault}
+                                        contacts={blockContacts}
+                                        roadName={detectedRoad?.name}
+                                        serviceName={selectedService.service_name}
+                                        onContact={(kind) => endVisit('contact', kind)}
+                                    />
+                                )}
+                                {externalForm && !isBlocked && location.lat != null && location.lng != null && (
+                                    <ExternalFormStep
+                                        form={externalForm}
+                                        lat={location.lat}
+                                        lng={location.lng}
+                                        townName={selectedService.handled_by?.name || spotInfo?.place?.name || ''}
+                                        color={selectedService.handled_by?.color ?? spotInfo?.place?.color}
+                                        sealUrl={selectedService.handled_by?.seal_url ?? spotInfo?.place?.seal_url}
+                                    />
+                                )}
+
                                 {/* Form - only show if NOT blocked OR if road-based (need address first) */}
-                                {(!isBlocked || selectedService.routing_mode === 'road_based') && (
+                                {!externalForm && !externalBlocked && (!isBlocked || selectedService.routing_mode === 'road_based') && (
                                     <form onSubmit={handleSubmit} className="space-y-6">
                                         <Card>
                                             <div className="space-y-5">

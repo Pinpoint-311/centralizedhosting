@@ -343,7 +343,7 @@ export default function RegionalFrontDoor() {
 
     const portalOptions = [
         { value: '', label: 'None' },
-        ...members.filter(m => m.kind === 'member').map(m => ({ value: m.slug, label: m.display_name })),
+        ...members.filter(m => m.kind === 'member' && !m.system).map(m => ({ value: m.slug, label: m.display_name })),
     ];
 
     return (

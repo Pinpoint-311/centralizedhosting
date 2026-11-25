@@ -73,18 +73,43 @@ async def _audit(db, admin, event_type: str, details: dict) -> None:
 # Members
 # ---------------------------------------------------------------------------
 
-def _apply(row, body: R.MemberIn) -> None:
+def _external_refused(row, what: str) -> HTTPException:
+    system = R.member_system(row) or {}
+    return HTTPException(status_code=409, detail={
+        "error": "external_system", "provider": system.get("provider"),
+        "message": f"{row.display_name} runs another system: no {what}"})
+
+
+def _apply(row, body: R.MemberIn) -> Optional[dict]:
+    """Copy the body onto the row; return the member's system afterwards
+    (None: Pinpoint). The system column is not mapped, so the caller writes
+    it with _write_extras."""
+    previous = R.member_system(row)
     for field in R.MEMBER_FIELDS:
         value = getattr(body, field)
         if value is not None:
             setattr(row, field, value)
+    system = body.system if "system" in body.model_fields_set else previous
     if row.kind != "member":
         # Only members have a Pinpoint instance to reach.
         row.base_url = row.public_url = None
         row.is_host_agency = False
         row.api_key_encrypted = None
+        system = None
     if row.kind == "agency":
         row.municipality = None
+    if system is not None:
+        # Another system: nothing of a Pinpoint instance applies.
+        row.base_url = None
+        row.api_key_encrypted = None
+        row.is_host_agency = False
+        old_default = R.default_public_url(previous) if previous else None
+        if body.public_url is None and (not row.public_url or previous is None or row.public_url == old_default):
+            row.public_url = R.default_public_url(system)
+    elif previous is not None and body.public_url is None and row.public_url == R.default_public_url(previous):
+        # Back to Pinpoint: the other system's page is not this member's portal.
+        row.public_url = None
+    return system
 
 
 async def _one_host_agency(db, row) -> None:
@@ -98,9 +123,10 @@ async def _one_host_agency(db, row) -> None:
 
 
 async def _with_link_tokens(db, rows):
-    """Attach each member's link-token hash and prefix (plain attributes; the
-    columns are not mapped, see models.RegionalMember) once the migration
-    that adds them has run. Before it, members simply have none."""
+    """Attach each member's link-token hash and prefix and its other system
+    (plain attributes; the columns are not mapped, see models.RegionalMember)
+    once the migrations that add them have run. Before them, members simply
+    have none and are all Pinpoint."""
     from app.db import schema_features
     from app.models import RegionalMember
 
@@ -111,7 +137,51 @@ async def _with_link_tokens(db, rows):
                 t.c.id.in_([m.id for m in rows])))).all()}
         for m in rows:
             vars(m)["link_token_prefix"], vars(m)["link_token_hash"] = found.get(m.id, (None, None))
+    if rows and await schema_features.has(db, "regional_members", "system"):
+        t = RegionalMember.__table__
+        found = dict((await db.execute(select(t.c.id, t.c.system).where(
+            t.c.id.in_([m.id for m in rows])))).all())
+        for m in rows:
+            vars(m)["system"] = found.get(m.id)
     return rows
+
+
+async def _require_system_column(db, system: Optional[dict]) -> None:
+    """Storing another system needs the column; Pinpoint (None) never does."""
+    from app.db import schema_features
+
+    if system is not None and not await schema_features.has(db, "regional_members", "system"):
+        raise HTTPException(status_code=503, detail="The database has not been migrated yet")
+
+
+async def _write_extras(db, row, system: Optional[dict]) -> None:
+    """Write the unmapped system column (no commit), and drop the link token
+    of a member on another system. Only where the columns exist."""
+    from sqlalchemy import update
+
+    from app.db import schema_features
+    from app.models import RegionalMember
+
+    t = RegionalMember.__table__
+    if await schema_features.has(db, "regional_members", "system"):
+        await db.execute(update(t).where(t.c.id == row.id).values(system=system))
+        vars(row)["system"] = system
+    if system is not None and R.link_token_hash(row):
+        await db.execute(update(t).where(t.c.id == row.id).values(link_token_prefix=None, link_token_hash=None))
+        vars(row)["link_token_prefix"] = vars(row)["link_token_hash"] = None
+
+
+async def _no_open_operation(db, row) -> None:
+    """A member cannot move to another system with an operation open on its
+    Pinpoint instance (the operator would act on an instance it no longer is)."""
+    from app.db import schema_features
+    from app.models import RegionalOperation
+
+    if row.id and await schema_features.has(db, "regional_operations"):
+        if (await db.execute(select(RegionalOperation.id).where(
+                RegionalOperation.member_id == row.id, RegionalOperation.status.in_(O.OPEN)))).first():
+            raise HTTPException(status_code=409, detail={
+                "error": "operation_open", "message": "This member has an open operation. Wait for it or cancel it."})
 
 
 async def _set_link_token(db, row, prefix: Optional[str], digest: Optional[str]) -> None:
@@ -153,12 +223,18 @@ async def create_member(body: R.MemberIn, db: AsyncSession = Depends(get_db), ad
     if (await db.execute(select(RegionalMember).where(RegionalMember.slug == body.slug))).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="A member with this slug exists")
     row = RegionalMember(kind=body.kind or "member", aliases=[], road_categories=[], color="#6366f1", sort_order=0)
-    _apply(row, body)
+    system = _apply(row, body)
+    await _require_system_column(db, system)
     await _one_host_agency(db, row)
     db.add(row)
+    await db.flush()
+    await _write_extras(db, row, system)
     await db.commit()
     await db.refresh(row)
-    await _audit(db, admin, "regional_member_created", {"member_id": row.id, "slug": row.slug, "kind": row.kind})
+    details = {"member_id": row.id, "slug": row.slug, "kind": row.kind}
+    if system:
+        details["system"] = system["provider"]
+    await _audit(db, admin, "regional_member_created", details)
     return R.describe_member(row)
 
 
@@ -172,13 +248,25 @@ async def update_member(member_id: int, body: R.MemberIn, db: AsyncSession = Dep
         if (await db.execute(select(RegionalMember).where(RegionalMember.slug == body.slug))).scalar_one_or_none():
             raise HTTPException(status_code=409, detail="A member with this slug exists")
     before = R.describe_member(row)
-    _apply(row, body)
+    had_key, had_token = bool(row.api_key_encrypted), bool(R.link_token_hash(row))
+    system = _apply(row, body)
+    await _require_system_column(db, system)
+    if system is not None and before["system"] is None:
+        await _no_open_operation(db, row)
     await _one_host_agency(db, row)
+    await _write_extras(db, row, system)
     await db.commit()
     await db.refresh(row)
     after = R.describe_member(row)
-    changed = sorted(k for k in R.MEMBER_FIELDS if before.get(k) != after.get(k))
-    await _audit(db, admin, "regional_member_updated", {"member_id": row.id, "slug": row.slug, "changed": changed})
+    changed = sorted(k for k in R.MEMBER_FIELDS + ("system",) if before.get(k) != after.get(k))
+    details = {"member_id": row.id, "slug": row.slug, "changed": changed}
+    if "system" in changed:
+        details["system"] = system["provider"] if system else None
+    if had_key and not row.api_key_encrypted:
+        details["key_cleared"] = True
+    if had_token and not R.link_token_hash(row):
+        details["link_cleared"] = True
+    await _audit(db, admin, "regional_member_updated", details)
     return after
 
 
@@ -204,6 +292,8 @@ async def set_member_key(member_id: int, body: ApiKeyIn, db: AsyncSession = Depe
     row = await _member(db, member_id)
     if row.kind != "member":
         raise HTTPException(status_code=422, detail="Only members have a front door key")
+    if R.is_external(row):
+        raise _external_refused(row, "front door key")
     row.api_key_encrypted = encrypt(body.api_key.strip())
     await db.commit()
     await db.refresh(row)
@@ -233,6 +323,8 @@ async def issue_link_token(member_id: int, db: AsyncSession = Depends(get_db), a
     row = await _member(db, member_id)
     if row.kind != "member":
         raise HTTPException(status_code=422, detail="Only members have a link token")
+    if R.is_external(row):
+        raise _external_refused(row, "link token")
     if not await schema_features.has(db, "regional_members", "link_token_hash"):
         raise HTTPException(status_code=503, detail="The database has not been migrated yet")
     plaintext, prefix, digest = open311_keys.generate_key()
@@ -256,6 +348,11 @@ async def revoke_link_token(member_id: int, db: AsyncSession = Depends(get_db), 
 @router.post("/members/{member_id}/check")
 async def check_member(member_id: int, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
     row = await _member(db, member_id)
+    if R.is_external(row):
+        # Nothing to call: the console has no access to another system.
+        return {"state": "external", "provider": R.member_system(row)["provider"], "reachable": None,
+                "version": None, "key": None, "sharing": None,
+                "checked_at": datetime.now(timezone.utc).isoformat()}
     if row.kind != "member" or not row.base_url:
         raise HTTPException(status_code=422, detail="Only members with an address can be checked")
     return await R.check_member(row.base_url, _decrypt_or_none(row.api_key_encrypted))
@@ -416,11 +513,30 @@ async def get_settings_(db: AsyncSession = Depends(get_db), admin=Depends(get_cu
     return (await read_settings(db)).model_dump()
 
 
+async def _no_external_roles(db, body: R.RegionalSettingsModel) -> None:
+    """The portal and road owners are Pinpoint instances the front door files
+    with; a member on another system cannot be named as either."""
+    from app.models import RegionalMember
+
+    named = {body.frontdoor.portal_member} | {o.member for o in body.road_owners.values()}
+    named.discard(None)
+    if not named:
+        return
+    rows = await _with_link_tokens(db, (await db.execute(select(RegionalMember).where(
+        RegionalMember.slug.in_(named)))).scalars().all())
+    external = sorted(r.slug for r in rows if R.is_external(r))
+    if external:
+        raise HTTPException(status_code=422, detail={
+            "error": "external_system", "members": external,
+            "message": "A member on another system cannot be the portal or a road owner"})
+
+
 @router.put("/settings")
 async def put_settings(body: R.RegionalSettingsModel, db: AsyncSession = Depends(get_db),
                        admin=Depends(get_current_admin)):
     from app.models import RegionalSettings
 
+    await _no_external_roles(db, body)
     before = (await read_settings(db)).model_dump()
     after = body.model_dump()
     row = await _settings_row(db)
@@ -600,6 +716,8 @@ async def create_operation(body: OperationIn, background: BackgroundTasks, db: A
     member = await _member(db, body.member_id)
     if member.kind != "member":
         raise HTTPException(status_code=422, detail="Only members have an instance to operate")
+    if R.is_external(member):
+        raise _conflict("external_system", f"{member.display_name} runs another system: nothing to operate")
     if body.kind == "upgrade" and not body.tag:
         raise HTTPException(status_code=422, detail="Name the release to upgrade to")
     await O.expire_stale(db)
@@ -634,6 +752,9 @@ async def approve_operation(operation_id: int, background: BackgroundTasks, db: 
     row = await _operation(db, operation_id)
     if row.status != O.PENDING_APPROVAL:
         raise _conflict("not_pending", f"This operation is {row.status.replace('_', ' ')}, not waiting for approval")
+    member = await _member(db, row.member_id)
+    if R.is_external(member):
+        raise _conflict("external_system", f"{member.display_name} runs another system: nothing to operate")
     who = actor_name(admin)
     if who == row.requested_by:
         await _audit(db, admin, "regional_operation_approval_refused", {"operation_id": row.id, "reason": "same_person"})

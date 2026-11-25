@@ -13,6 +13,13 @@ endpoints it calls on a town, and these routes answer them in the same shapes:
 - the tracker: every sharing town's public list merged, and a request's
   detail, comments and history relayed to the town that has it.
 
+A member on another system (SeeClickFix; app/providers.py) is answered from
+that system instead: its categories at the spot, mapped to the same shapes,
+end on the provider's own form (routing_mode "external_form", embedded by the
+page), and its public requests join the tracker read-only. The hub never files
+for it, and the hub's own road data still decides state, toll and county roads
+for its categories exactly as for a Pinpoint town's.
+
 Explicit routes only. Nothing the browser sends beyond the fields read here is
 passed on: never its cookies, Authorization header or any key, and its address
 only as the single X-Forwarded-For entry the towns rate-limit on.
@@ -35,11 +42,13 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationError, fi
 
 from .media import MediaError, sniff, validate_photos
 from .pinpoint import UpstreamError, _json, county_lang
+from .providers import ProviderError
 from .spot import Spot, locate, members_for, merge, plan
 
 log = logging.getLogger("hub.portal")
 
-_SRID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$")
+# A Pinpoint reference (REQ-...), or a provider's (SCF-<digits>).
+_SRID = re.compile(r"^(?:SCF-\d{1,12}|[A-Za-z0-9][A-Za-z0-9_-]{3,63})$", re.I)
 _LANG = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 HANDLE_PREFIX = "screened:"
 PORTAL_SUBMIT = "/api/open311/v2/portal/requests"
@@ -184,6 +193,20 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         return detail(503, "The service is busy. Please try again in a few minutes.",
                       headers={"Retry-After": "30"})
 
+    def provider_for_srid(srid: str):
+        for prov in hub.providers.values():
+            if prov.owns_srid(srid):
+                return prov
+        return None
+
+    async def services_of(mid: str, lang: str, lat: float, lng: float) -> List[Dict[str, Any]]:
+        """A member's categories in the portal's shape: its Pinpoint's own list,
+        or its provider's categories at the point."""
+        prov = hub.provider_for(mid)
+        if prov is not None:
+            return await prov.services(mid, lat, lng)
+        return await pp.portal_services(mid, lang)
+
     def place_public(mid: str) -> Dict[str, Any]:
         m = cfg.members[mid]
         return {"id": mid, "name": m.display_name, "color": m.color,
@@ -309,10 +332,10 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         return []
 
     # ------------------------------------------------------------ where
-    async def spot_lists(sp: Spot, lang: str) -> Tuple[Dict[str, List[dict]], Optional[str]]:
+    async def spot_lists(sp: Spot, lang: str, lat: float, lng: float) -> Tuple[Dict[str, List[dict]], Optional[str]]:
         """Each relevant member's categories; the second value names a member that failed."""
         mids = members_for(cfg, sp)
-        got = await asyncio.gather(*(pp.portal_services(m, lang) for m in mids), return_exceptions=True)
+        got = await asyncio.gather(*(services_of(m, lang, lat, lng) for m in mids), return_exceptions=True)
         lists, failed = {}, None
         for m, g in zip(mids, got):
             if isinstance(g, Exception):
@@ -357,7 +380,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         sp = locate(cfg, hub.geo, lat, lng)
         if sp.status == "outside":
             return []
-        lists, failed = await spot_lists(sp, _lang(request, cfg))
+        lists, failed = await spot_lists(sp, _lang(request, cfg), lat, lng)
         if failed and failed == sp.town:
             return detail(502, f"{cfg.members[failed].display_name} is not responding. Please try again in a few minutes.")
         tiles = merge(cfg, sp, lists)
@@ -373,7 +396,12 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         if mode == "third_party":
             first = (rc.get("contacts") or [{}])[0] if isinstance(rc.get("contacts"), list) else {}
             named = cfg.member_for_name(rc.get("third_party_name") or (first or {}).get("name"))
-        if mode == "third_party" and not (named and named != mid):
+        if mode == "external_form" and isinstance(rc.get("external_form"), dict):
+            # Finished on the provider's own form (the page embeds it); the
+            # pick is still checked against the spot for state and county roads.
+            routing_mode = "external_form"
+            out_rc["external_form"] = rc["external_form"]
+        elif mode == "third_party" and not (named and named != mid):
             # Handled outside the service altogether: shown as the town shows it.
             routing_mode = "third_party"
             for k in ("message", "third_party_name", "contacts"):
@@ -406,21 +434,22 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         sp = locate(cfg, hub.geo, lat, lng)
         if sp.status == "outside":
             return sp, None, None
-        lists, _ = await spot_lists(sp, "en")
+        lists, _ = await spot_lists(sp, "en", lat, lng)
         tiles = merge(cfg, sp, lists)
         tile = next(((m, s) for m, s in tiles if s["service_code"] == code), None)
         if tile is None:
             return sp, None, None
         mid, svc = tile
-        town_answer = await pp.road_check(mid, code, lat, lng, client_ip=ip)
+        # A provider has no routing rules of its own to ask: the hub's road data decides.
+        town_answer = None if hub.provider_for(mid) else await pp.road_check(mid, code, lat, lng, client_ip=ip)
         codes_of: Dict[str, List[str]] = {m: [s["service_code"] for s in lst] for m, lst in lists.items()}
         # A town rule may name a member whose list was not needed for the spot.
         if town_answer and town_answer.get("blocked"):
             named = cfg.member_for_name(town_answer.get("jurisdiction"))
             if named and named not in codes_of:
                 try:
-                    codes_of[named] = [s["service_code"] for s in await pp.portal_services(named, "en")]
-                except UpstreamError:
+                    codes_of[named] = [s["service_code"] for s in await services_of(named, "en", lat, lng)]
+                except (UpstreamError, ProviderError):
                     codes_of[named] = []
         p = plan(cfg, hub.geo, sp, tiles, code, lat, lng, town_answer, codes_of)
         return sp, p, town_answer
@@ -446,6 +475,13 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         out = {**clear, "detected_road": detected(sp, town_answer)}
         if p is not None and p.action == "redirect":
             out.update({"blocked": True, **p.redirect})
+        # Where a provider's category ends up: its own form when it stays with
+        # the provider's member, else (a county road, a state highway) null,
+        # and the page shows the hub's form or the redirect instead. Only sent
+        # when a provider is involved, so a Pinpoint pick answers as before.
+        if p is not None and (hub.provider_for(p.tile_member) or hub.provider_for(p.member)):
+            prov = hub.provider_for(p.member) if p.action == "file" else None
+            out["external_form"] = prov.external_form(p.member, p.service_code) if prov else None
         return out
 
     # ------------------------------------------------------------ submit
@@ -487,6 +523,10 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
                                 "message": r.get("message") or "Another agency handles this request.",
                                 "contacts": r.get("contacts"), "road": r.get("road")})
         target = p.member
+        if hub.provider_for(target) is not None:
+            # Filed by the resident on the provider's own form, never by the hub.
+            return detail(409, {"error": "external_form",
+                                "message": f"Finish on {cfg.members[target].display_name}'s form."})
 
         # Photos: a pick-time handle works only at the member that checked it
         # (the front door's own member). For any other town the redacted copy
@@ -630,12 +670,16 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         # Each town's whole list is fetched (one cached entry per town) and
         # filtered here, as the town would (comma-delimited, any of).
         statuses, codes = csv(status), csv(service_code)
-        mids = list(cfg.members)
+        mids = cfg.pinpoint_members()
         shares = await asyncio.gather(*(pp.shared_requests(m) for m in mids))
         # Only a town that has said yes is listed: not sharing, a refused or
         # missing key, or no answer at all leaves it out.
         mids = [m for m, s in zip(mids, shares) if s.get("state") == "ok"]
-        lists = await asyncio.gather(*(pp.public_requests(m) for m in mids))
+        # A member on another provider: its public requests, read from it.
+        others = [m for m in cfg.members if hub.provider_for(m)]
+        lists = await asyncio.gather(*(pp.public_requests(m) for m in mids),
+                                     *(hub.provider_for(m).public_requests(m) for m in others))
+        mids = mids + others
         rows: List[Dict[str, Any]] = []
         for m, lst in zip(mids, lists):
             for r in lst or []:
@@ -650,8 +694,18 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         return JSONResponse(rows, headers={"Cache-Control": "no-cache"})
 
     async def owner_of(srid: str) -> Optional[str]:
+        prov = provider_for_srid(srid)
+        if prov is not None:
+            # A provider's id: only its own members, asked of the provider.
+            mid = owners.get(srid.upper())
+            if mid in cfg.members and hub.provider_for(mid) is prov:
+                return mid
+            mid = await prov.owner(srid)
+            if mid is not None:
+                remember_owner(srid, mid)
+            return mid
         mid = owners.get(srid.upper())
-        if mid in cfg.members:
+        if mid in cfg.members and cfg.members[mid].is_pinpoint:
             return mid
         hit = hub.index.find(srid)
         if hit and hit[0] in cfg.members:
@@ -668,11 +722,47 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         mid = await owner_of(srid)
         if mid is None:
             return detail(404, "Request not found.")
+        prov = hub.provider_for(mid)
+        if prov is not None:
+            return await provider_public(prov, mid, srid, suffix, method)
         from urllib.parse import quote
         resp = await pp.relay(mid, method, f"/api/open311/v2/public/requests/{quote(srid, safe='')}{suffix}",
                               content=content, content_type="application/json" if content else None,
                               client_ip=client_ip(request))
         return _json_relay(resp)
+
+    async def provider_public(prov, mid: str, srid: str, suffix: str, method: str):
+        """A provider's request, read-only: detail, official comments, history.
+        Comments are posted on the provider's own page."""
+        try:
+            if method == "POST":
+                d = await prov.detail(mid, srid)
+                if d is None:
+                    return detail(404, "Request not found.")
+                return detail(409, {"error": "external", "message": "Comment on the original.",
+                                    "url": d.get("external_url")})
+            fn = {"": prov.detail, "/comments": prov.comments, "/audit-log": prov.audit_log}[suffix]
+            body = await fn(mid, srid)
+        except ProviderError:
+            return detail(502, f"{cfg.members[mid].display_name} is not responding. Please try again in a few minutes.")
+        if body is None:
+            return detail(404, "Request not found.")
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+    # Photos of a provider's requests, through the hub (size-capped, type-checked).
+    @app.get("/media/{prefix}/{key}", include_in_schema=False)
+    async def provider_media(prefix: str, key: str):
+        prov = next((pv for pv in hub.providers.values()
+                     if pv.srid_prefix.rstrip("-").lower() == prefix), None)
+        if prov is None or not re.match(r"^[0-9]{1,12}$", key):
+            return detail(404, "Not found.")
+        try:
+            got = await prov.media(key)
+        except ProviderError:
+            got = None
+        if not got:
+            return detail(404, "Not found.")
+        return Response(got[0], media_type=got[1], headers={"Cache-Control": "public, max-age=3600"})
 
     @app.get("/api/open311/v2/public/requests/{srid}")
     async def public_detail(srid: str, request: Request):

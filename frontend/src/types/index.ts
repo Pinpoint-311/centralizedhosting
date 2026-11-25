@@ -88,6 +88,16 @@ export interface RoutingContact {
  *  the form, and the server drops a location sent anyway. */
 export type LocationMode = 'required' | 'optional' | 'hidden';
 
+/** Regional front door only: a category finished on another system's own
+ *  report form (SeeClickFix), embedded as the last step. Towns never send it. */
+export interface ExternalForm {
+    /** The embeddable form, with `{lat}` and `{lng}` to fill from the pin. */
+    url_template: string;
+    /** The same form as a full page, for "Open in new tab". */
+    open_url_template?: string;
+    provider_name?: string;
+}
+
 export interface ServiceDefinition {
     id: number;
     service_code: string;
@@ -105,8 +115,12 @@ export interface ServiceDefinition {
     /** Regional front door only: the agency that handles this category at the
      *  chosen spot. Towns never send it. */
     handled_by?: { id: string | null; name: string; color?: string | null; seal_url?: string | null };
+    /** A regional front door may also send 'external_form' (see ExternalForm,
+     *  isExternalFormService); towns never do, so the union stays theirs. */
     routing_mode?: 'township' | 'third_party' | 'road_based';
     routing_config?: {
+        // External form mode (regional front door only)
+        external_form?: ExternalForm;
         // Township mode
         route_to?: 'all_staff' | 'specific_staff';
         staff_ids?: number[];
@@ -253,6 +267,9 @@ export interface PublicServiceRequest {
     /** The town that has the request. Only a front door that merges several
      *  towns' lists sends it; a town's own list never does. */
     agency_name?: string | null;
+    /** Front door only: the request lives on another system (SeeClickFix);
+     *  comments are made there. */
+    external_url?: string | null;
 }
 
 /** A photo the redactor could not clear, waiting on a staff decision. */
@@ -761,18 +778,31 @@ export interface RegionalMember {
     has_api_key: boolean;
     /** Read-only: a link token is issued (member kind). docs/design/regional-transfers.md */
     has_link_token?: boolean;
+    /** member kind only: the other system the town runs; null = Pinpoint. */
+    system?: RegionalMemberSystem | null;
     sort_order: number;
     created_at: string | null;
     updated_at: string | null;
+}
+
+export type RegionalSystemProvider = 'seeclickfix';
+
+export interface RegionalMemberSystem {
+    provider: RegionalSystemProvider;
+    portal_url: string;
+    organizations: string[];
 }
 
 /** Create/update body: everything but the server-owned fields. */
 export type RegionalMemberInput = Partial<Omit<RegionalMember, 'id' | 'has_api_key' | 'has_link_token' | 'created_at' | 'updated_at'>>;
 
 export interface RegionalMemberCheck {
-    reachable: boolean;
+    /** 'external': a member on another system; nothing was called. */
+    state?: 'external';
+    provider?: RegionalSystemProvider;
+    reachable: boolean | null;
     version: string | null;
-    key: 'ok' | 'invalid' | 'missing';
+    key: 'ok' | 'invalid' | 'missing' | null;
     sharing: boolean | null;
     checked_at: string | null;
 }
