@@ -1,3 +1,3 @@
 """Regional 311 front door (hub)."""
 
-__version__ = "0.6.3"
+__version__ = "0.6.4"
