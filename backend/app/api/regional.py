@@ -80,6 +80,10 @@ def _external_refused(row, what: str) -> HTTPException:
         "message": f"{row.display_name} runs another system: no {what}"})
 
 
+CLEARABLE = ("municipality", "base_url", "public_url", "phone", "email", "website", "note",
+             "tool_name", "tool_url", "seal_url")
+
+
 def _apply(row, body: R.MemberIn) -> Optional[dict]:
     """Copy the body onto the row; return the member's system afterwards
     (None: Pinpoint). The system column is not mapped, so the caller writes
@@ -87,7 +91,8 @@ def _apply(row, body: R.MemberIn) -> Optional[dict]:
     previous = R.member_system(row)
     for field in R.MEMBER_FIELDS:
         value = getattr(body, field)
-        if value is not None:
+        # An optional field sent as null is cleared; one left out is kept.
+        if value is not None or (field in CLEARABLE and field in body.model_fields_set):
             setattr(row, field, value)
     system = body.system if "system" in body.model_fields_set else previous
     if row.kind != "member":

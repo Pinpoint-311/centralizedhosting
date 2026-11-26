@@ -138,6 +138,21 @@ async def test_members_crud_and_rules(h):
     assert events.count("regional_member_created") == 3 and "regional_member_deleted" in events
 
 
+async def test_null_clears_optional_fields_and_omitted_ones_stay(h):
+    async with h.client() as c:
+        birch = await add(c, slug="birch", kind="non_member", display_name="Birchfield Borough",
+                          phone="555-0100", note="Call first", website="https://birch.example")
+        cedar = await add(c, slug="cedar", kind="agency", display_name="Cedar Water", note="Mains only")
+        r = await c.put(f"/api/regional/members/{birch['id']}", json={"note": None, "website": None})
+        assert r.status_code == 200
+        assert r.json()["note"] is None and r.json()["website"] is None and r.json()["phone"] == "555-0100"
+        r = await c.put(f"/api/regional/members/{cedar['id']}", json={"note": None})
+        assert r.json()["note"] is None and r.json()["display_name"] == "Cedar Water"
+        # Required fields are never cleared by null.
+        r = await c.put(f"/api/regional/members/{cedar['id']}", json={"display_name": None})
+        assert r.json()["display_name"] == "Cedar Water"
+
+
 async def test_member_key_is_write_only_and_encrypted(h):
     secret = "k" * 43
     async with h.client() as c:
