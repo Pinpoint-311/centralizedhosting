@@ -16,6 +16,13 @@ heartbeat thread. Per operation:
 
 The console enforced two-person approval; the updater re-checks it
 (``TwoPersonApproval`` over ``[requested_by, approved_by]``) and records both.
+
+Part 2 (town lifecycle) adds ``provision``, ``suspend``, ``resume`` and
+``decommission`` (pinpoint_updater/lifecycle.py). They never ask the member's
+grants. A provision row carries ``payload`` (validated here; a bad one is
+answered ``invalid_request`` before anything is created), and its result goes
+back once through ``POST /operations/{id}/provisioned``. A decommission
+outcome carries ``archive: {ref, kept_until}``.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import httpx
 
 from pinpoint_updater import __version__
 from pinpoint_updater.config import ConfigError, MEMBER_SLUG_RE, validate_tag
+from pinpoint_updater.lifecycle import LIFECYCLE_KINDS, validate_payload
 from pinpoint_updater.models import FAILED, OK
 from pinpoint_updater.redact import redact
 from pinpoint_updater.reporting import Reporter
@@ -34,13 +42,15 @@ from pinpoint_updater.request_source import (MAX_REQUESTS_PER_PASS, HttpRequestS
                                              UpgradeRequest)
 
 REGIONAL = "/api/internal/regional"
-KINDS = ("upgrade", "rollback", "restart", "recovery_link")
+KINDS = ("upgrade", "rollback", "restart", "recovery_link", *LIFECYCLE_KINDS)
 ENGINE_KINDS = ("upgrade", "rollback", "restart")
 CONSOLE = "regional console"
 
 # Outcome words that are a refusal (nothing was changed on purpose).
 REFUSALS = {"refused", "not_confirmed", "locked", "not_allowed", "no_recovery_contact", "unknown_member",
-            "grants_unavailable", "unsupported", "invalid_request"}
+            "grants_unavailable", "unsupported", "invalid_request",
+            # town lifecycle: stopped before anything changed
+            "not_configured", "not_hosted", "slug_in_use", "not_ready", "not_suspended", "archive_failed"}
 SUCCESSES = {"succeeded", "noop"}
 
 
@@ -55,6 +65,8 @@ class RegionalOperation:
     approved_by: str
     # Set when the row was well-formed enough to answer but cannot run.
     invalid: Optional[str] = None
+    # provision only: the validated payload (never secrets).
+    payload: Optional[dict] = None
 
     def request(self, instance: str) -> UpgradeRequest:
         """The engine's view: a console request with both approvers recorded."""
@@ -125,7 +137,7 @@ class RegionalOperationSource(HttpRequestSource):
             reason=str(row["reason"])[:500] if row.get("reason") else None,
             requested_by=str(row.get("requested_by") or ""), approved_by=str(row.get("approved_by") or ""),
         )
-        if not MEMBER_SLUG_RE.match(op.member):
+        if not MEMBER_SLUG_RE.fullmatch(op.member):
             op.invalid = "the operation names no valid member"
         elif op.kind not in KINDS:
             op.invalid = f"this updater does not carry out {op.kind[:40]!r} operations"
@@ -134,6 +146,10 @@ class RegionalOperationSource(HttpRequestSource):
                 validate_tag(op.tag or "")
             except ConfigError as exc:
                 op.invalid = str(exc)
+        elif op.kind == "provision":
+            op.payload, why = validate_payload(row.get("payload"), op.member)
+            if why:
+                op.invalid = why
         if op.kind != "upgrade":
             op.tag = None
         return op
@@ -156,6 +172,21 @@ class RegionalOperationSource(HttpRequestSource):
     def reporter(self, request: UpgradeRequest) -> Reporter:
         return RegionalReporter(self, request)
 
+    def provisioned(self, op_id: str, body: dict) -> None:
+        """``POST /operations/{id}/provisioned`` with ``{base_url, public_url,
+        api_key}``. Sent as is (``post`` would redact the key, which is
+        registered as a secret); retried like an outcome. Errors carry the
+        redacted response only."""
+        for attempt in range(self.retries):
+            try:
+                self._call(CONSOLE, "POST", f"/operations/{op_id}/provisioned", json=body)
+                return
+            except RequestSourceError as exc:
+                if attempt + 1 >= self.retries or " answered 4" in str(exc):
+                    raise
+                self._log(f"{exc}; retrying")
+                self.sleep(2 ** attempt)
+
 
 def _status(outcome: str) -> str:
     if outcome in SUCCESSES:
@@ -176,5 +207,9 @@ class RegionalReporter(Reporter):
                                                  "detail": (result.detail or "")[:1000]})
 
     def finished(self, run, outcome):
-        self.source.post(self.request, "outcome", {"status": _status(outcome.outcome), "outcome": outcome.outcome[:32],
-                                                   "message": (outcome.summary or "")[:1000]})
+        body = {"status": _status(outcome.outcome), "outcome": outcome.outcome[:32],
+                "message": (outcome.summary or "")[:1000]}
+        kept = outcome.data.get("archive")
+        if isinstance(kept, dict) and kept.get("ref"):
+            body["archive"] = {"ref": str(kept["ref"]), "kept_until": str(kept.get("kept_until") or "")}
+        self.source.post(self.request, "outcome", body)

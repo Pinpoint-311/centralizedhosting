@@ -299,6 +299,127 @@ unreachable console is reported in the summary (`_regional`) and never stops
 the per-instance channels. `doctor` checks the token file and that the console
 answers.
 
+## Town lifecycle (regional host)
+
+With a `provision` block, the host's regional console can also **set up,
+suspend, resume and decommission** the towns this host runs
+([docs/design/regional-operations.md, Part 2](../docs/design/regional-operations.md)).
+Two admins approve each one in the console; the member's "Host may operate"
+switch is not asked for these (it still governs upgrade, rollback and restart).
+
+```yaml
+regional:
+  console: http://127.0.0.1:58018
+  token_file: /etc/pinpoint-updater/regional.token
+  provision:
+    template_dir: /etc/pinpoint-updater/town-template
+    root: /srv/pinpoint                  # town dir = {root}/{prefix}{slug}
+    prefix: town-                        # also the compose project prefix (default town-)
+    release_lock: /etc/pinpoint-updater/town-release.lock  # images new towns start on
+    ports: 56500-56899                   # loopback ports handed out, 4 per town
+    caddy_dir: /etc/caddy/towns          # one generated file per town
+    caddy_reload: [docker, exec, caddy, caddy, reload, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    instances_dir: /etc/pinpoint-updater/instances.d    # generated instance entries + tokens (0600)
+    archive_dir: /var/lib/pinpoint-updater/archive
+    archive_key_file: /etc/pinpoint-updater/archive.key  # 32 random bytes (or 64 hex characters), mode 600
+    archive_days: 90                     # default 90
+    frontdoor_url: http://hub:8080       # given to regional_join
+    starter_services: false              # default false; a fresh town already seeds its default services
+    base_url_template: http://{project}-backend-1:8000   # default; the console's internal address for the town
+```
+
+Every path is absolute. `instances_dir/<slug>.yml` files are merged into the
+instance list at load (validated like instances.yml; a name that instances.yml
+already has is a config error; a file other users can write is refused).
+`doctor` checks the templates, `release_lock`, that each directory is writable,
+the archive key and that AES-GCM is available. `add-instance` adds `root`,
+`caddy_dir`, `instances_dir` and `archive_dir` to the systemd drop-in.
+
+Template directory:
+
+```
+town-template/
+  release/docker-compose.yml          copied as is (every file in release/ is copied)
+  docker-compose.override.yml.tmpl    -> docker-compose.override.yml
+  env.tmpl                            -> .env (0600)
+  site.caddy.tmpl                     -> site.caddy, and caddy_dir/{prefix}{slug}.caddy
+  suspended.caddy.tmpl                optional; default: respond "This service is temporarily unavailable." 503
+```
+
+The override template must set `REGIONAL_ROLE=member` on **backend and
+worker**: `regional_join` refuses to run in a town without it. The town's
+backend must also be reachable from the console at `base_url_template` (by
+default the compose container name on a docker network both share).
+
+Placeholders: `{slug} {project} {hostname} {dir} {db_port} {redis_port}
+{backend_port} {frontend_port}`; in `env.tmpl` only, also the generated secrets
+`{db_password} {secret_key} {admin_password}`. Anything else in braces is left
+alone (Caddy and compose syntax). For example:
+
+```
+# site.caddy.tmpl
+{hostname} {
+	reverse_proxy 127.0.0.1:{frontend_port}
+}
+
+# env.tmpl
+DB_PASSWORD={db_password}
+SECRET_KEY={secret_key}
+DB_PORT={db_port}
+REDIS_PORT={redis_port}
+BACKEND_PORT={backend_port}
+FRONTEND_PORT={frontend_port}
+```
+
+**provision** (steps reported to the console): `validate` (payload slug and
+hostname, slug free: dir, project, caddy file, instance entry; templates;
+ports: 4 consecutive from `ports`, skipping any port another instance's URLs or
+env file name and any port that is listening), `render`, `start` (`compose up
+-d`, wait for the backend), `join` (`compose exec -T backend python -m
+app.cli.regional_join --frontdoor-url=… [--key-contact=<admin_email>]
+[--starter-services]`; its one JSON line is kept in memory only; exit 3 = the
+town already has a live updater token, a key with that name or a front door
+URL, and is not retried), `register` (`instances_dir/<slug>.yml` +
+`<slug>.token`), `route` (caddy file, `caddy_reload`), `verify`
+(`https://<hostname>/api/health/quick` answers 200 within 3 minutes),
+`report` (`POST /operations/{id}/provisioned` with `{base_url, public_url,
+api_key}`: `base_url` from `base_url_template`, `public_url`
+`https://<hostname>`; the console refuses a provision `succeeded` outcome
+before it). A failure after `validate` is
+undone in reverse (caddy file + reload, instance entry, `compose down
+--volumes`, dir) and reported as an `undo` step.
+
+**suspend**: `compose stop`, the 503 block in place of the site file, reload.
+**resume**: the site file back, reload, `compose start`, backend healthy,
+public check; on failure it goes back to suspended.
+
+**decommission** (only a suspended town): `archive` = `pg_dump -Fc` (the db
+service is started for it and stopped again), `.env`, `release.lock` and the
+uploads (`compose cp backend:/data/uploads`) in one AES-256-GCM file
+`archive_dir/<slug>-<UTC>.ppa` (0600; a sha256 manifest inside; read back and
+checked before anything is removed; a `.ppa.json` sidecar records
+`kept_until`). Without a verified archive nothing is removed (`archive_failed`).
+Then `remove`: `compose down --volumes`, the dir, the caddy file (reload), the
+instance entry and token. The outcome carries `archive: {ref, kept_until}`.
+
+The cipher is `cryptography`'s `AESGCM`, which is **not** among this package's
+pinned dependencies yet: until it is installed in the updater's venv, doctor
+reports it and decommission stops at `archive` without removing anything.
+
+`pinpoint-updater prune-archives [--dry-run]` deletes archives past their
+`kept_until`; install `deploy/pinpoint-updater-prune.{service,timer}` to run it
+daily.
+
+To read an archive (as root, with the key):
+
+```python
+from pathlib import Path
+from pinpoint_updater import archive
+key = archive.read_key(Path("/etc/pinpoint-updater/archive.key"))
+archive.extract_archive(Path("/var/lib/pinpoint-updater/archive/lakemoor-20261127T120000Z.ppa"),
+                        archive.default_aead(key), Path("/root/restore"))   # an empty 0700 dir
+```
+
 ## Development
 
 ```bash

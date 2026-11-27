@@ -198,6 +198,122 @@ class BackupConfig(_Strict):
     timeout: int = 3600
 
 
+def _safe_abs_path(v: Path, what: str) -> Path:
+    if not v.is_absolute() or not SAFE_PATH_RE.match(str(v)) or ".." in v.parts:
+        raise ValueError(f"{what} must be an absolute path of letters, digits and . _ / @ + -")
+    return v
+
+
+# Compose project prefix for hosted towns ("" allowed: the project is the slug).
+PREFIX_RE = re.compile(r"^(?:[a-z0-9][a-z0-9_-]{0,23})?$")
+
+
+class ProvisionConfig(_Strict):
+    """Town lifecycle (docs/design/regional-operations.md, Part 2): where the
+    host operator creates, routes, archives and retires the towns it hosts.
+    Every path is absolute; the operator owns ``root``, ``caddy_dir``,
+    ``instances_dir`` and ``archive_dir``."""
+
+    # release/docker-compose.yml, docker-compose.override.yml.tmpl, env.tmpl,
+    # site.caddy.tmpl (and optionally suspended.caddy.tmpl)
+    template_dir: Path
+    # town dir = {root}/{prefix}{slug}
+    root: Path
+    # also the compose project prefix
+    prefix: str = "town-"
+    # release.lock new towns start on (images by digest)
+    release_lock: Path
+    # loopback ports handed out, 4 consecutive per town: "56500-56899"
+    ports: str
+    # one generated site file per town
+    caddy_dir: Path
+    caddy_reload: list[str] = Field(min_length=1)
+    # generated instance entries ({slug}.yml) and their tokens ({slug}.token), 0600
+    instances_dir: Path
+    archive_dir: Path
+    # 32 random bytes (raw, or 64 hex characters); archives are AES-256-GCM
+    archive_key_file: Path
+    archive_days: int = Field(default=90, ge=1, le=3650)
+    # handed to the town's regional_join
+    frontdoor_url: str
+    starter_services: bool = False
+    # base_url reported to the console in /provisioned: the address the
+    # console reaches the town at over the shared docker network. Same
+    # placeholders as the templates (no secrets).
+    base_url_template: str = "http://{project}-backend-1:8000"
+
+    @field_validator("template_dir", "root", "release_lock", "caddy_dir", "instances_dir", "archive_dir",
+                     "archive_key_file")
+    @classmethod
+    def _paths(cls, v: Path, info) -> Path:
+        return _safe_abs_path(v, f"regional.provision.{info.field_name}")
+
+    @field_validator("prefix")
+    @classmethod
+    def _prefix(cls, v: str) -> str:
+        if not PREFIX_RE.match(v):
+            raise ValueError("regional.provision.prefix: lowercase letters, digits, '-', '_', starting with a letter "
+                             "or digit (at most 24)")
+        return v
+
+    @field_validator("ports")
+    @classmethod
+    def _ports(cls, v: str) -> str:
+        m = re.match(r"^\s*(\d{4,5})\s*-\s*(\d{4,5})\s*$", str(v))
+        if not m:
+            raise ValueError("regional.provision.ports is a range like 56500-56899")
+        lo, hi = int(m.group(1)), int(m.group(2))
+        if not (1024 < lo and hi <= 65535 and hi - lo + 1 >= 4):
+            raise ValueError("regional.provision.ports must lie in 1025-65535 and hold at least 4 ports")
+        return f"{lo}-{hi}"
+
+    @field_validator("caddy_reload")
+    @classmethod
+    def _reload(cls, v: list[str]) -> list[str]:
+        if any(not a or "\x00" in a or "\n" in a for a in v):
+            raise ValueError("regional.provision.caddy_reload: empty, NUL or newline in an argument")
+        return v
+
+    @field_validator("frontdoor_url")
+    @classmethod
+    def _frontdoor(cls, v: str) -> str:
+        parsed = urlparse(v)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password \
+                or parsed.query or parsed.fragment or any(c.isspace() for c in v):
+            raise ValueError("regional.provision.frontdoor_url must be an http(s) URL without credentials")
+        return v.rstrip("/")
+
+    @field_validator("base_url_template")
+    @classmethod
+    def _base_url_template(cls, v: str) -> str:
+        if not re.match(r"^https?://", v) or any(c.isspace() for c in v) or "@" in v or len(v) > 300:
+            raise ValueError("regional.provision.base_url_template must be an http(s) URL template, "
+                             "e.g. http://{project}-backend-1:8000")
+        if any(f"{{{s}}}" in v for s in ("db_password", "secret_key", "admin_password")):
+            raise ValueError("regional.provision.base_url_template may not use a secret placeholder")
+        return v.rstrip("/")
+
+    @property
+    def port_range(self) -> tuple[int, int]:
+        lo, hi = self.ports.split("-")
+        return int(lo), int(hi)
+
+    def town_dir(self, slug: str) -> Path:
+        return self.root / f"{self.prefix}{slug}"
+
+    def project(self, slug: str) -> str:
+        return f"{self.prefix}{slug}"
+
+    def caddy_file(self, slug: str) -> Path:
+        return self.caddy_dir / f"{self.prefix}{slug}.caddy"
+
+    def instance_file(self, slug: str) -> Path:
+        return self.instances_dir / f"{slug}.yml"
+
+    def token_file(self, slug: str) -> Path:
+        return self.instances_dir / f"{slug}.token"
+
+
 class RegionalConfig(_Strict):
     """The host operator's channel to the regional console (REGIONAL_ROLE=host):
     operations the host's IT requested and a second person approved there.
@@ -206,6 +322,8 @@ class RegionalConfig(_Strict):
 
     console: str
     token_file: Path
+    # Town lifecycle: provision / suspend / resume / decommission.
+    provision: Optional[ProvisionConfig] = None
 
     @field_validator("console")
     @classmethod
@@ -408,6 +526,21 @@ class UpdaterConfig(_Strict):
                 return name
         return None
 
+    @property
+    def provision(self) -> Optional[ProvisionConfig]:
+        return self.regional.provision if self.regional else None
+
+    def is_hosted(self, name: str) -> bool:
+        """A town this host set up: its entry lives in ``instances_dir`` and it
+        runs from ``{root}/{prefix}{member}``. Suspend, resume and decommission
+        act only on these."""
+        prov = self.provision
+        if prov is None or name not in self.instances:
+            return False
+        slug = self.member_of(name)
+        return (name == slug and prov.instance_file(slug).is_file()
+                and self.instances[name].dir == prov.town_dir(slug))
+
     def instance(self, name: str) -> InstanceConfig:
         try:
             return self.instances[name]
@@ -426,6 +559,47 @@ def parse_config(data: object) -> UpdaterConfig:
         raise ConfigError("invalid instances.yml:\n" + "\n".join(lines)) from None
 
 
+def merge_instances_dir(raw: object) -> object:
+    """Add the generated town entries (``regional.provision.instances_dir/*.yml``,
+    one instance per file, named by the file's stem) to ``instances``. They are
+    validated with everything else; a name already in instances.yml is a
+    config error, never an override."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("regional"), dict):
+        return raw
+    prov = raw["regional"].get("provision")
+    directory = prov.get("instances_dir") if isinstance(prov, dict) else None
+    if not isinstance(directory, str) or not Path(directory).is_absolute():
+        return raw  # the model reports a bad or missing instances_dir
+    directory = Path(directory)
+    if not directory.is_dir():
+        return raw  # no towns yet
+    instances = raw.get("instances")
+    instances = dict(instances) if isinstance(instances, dict) else {}
+    for path in sorted(directory.glob("*.yml")):
+        try:
+            st = os.lstat(path)
+        except OSError as exc:
+            raise ConfigError(f"cannot read {path}: {exc.strerror}") from None
+        if not stat.S_ISREG(st.st_mode):
+            raise ConfigError(f"{path} is not a regular file")
+        if st.st_mode & 0o022:
+            raise ConfigError(f"{path} is writable by other users (mode {stat.filemode(st.st_mode)}); chmod 600")
+        try:
+            entry = yaml.safe_load(path.read_text())
+        except OSError as exc:
+            raise ConfigError(f"cannot read {path}: {exc.strerror}") from None
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"{path} is not valid YAML: {exc}") from None
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{path}: expected one instance entry (a mapping)")
+        name = path.stem
+        if name in instances:
+            raise ConfigError(f"{path}: instance {name!r} is already defined in instances.yml; "
+                              "a generated town entry never overrides one")
+        instances[name] = entry
+    return {**raw, "instances": instances}
+
+
 def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> UpdaterConfig:
     path = Path(path)
     try:
@@ -436,7 +610,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> UpdaterConfig:
         raise ConfigError(f"cannot read {path}: {exc.strerror}") from None
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path} is not valid YAML: {exc}") from None
-    return parse_config(raw)
+    return parse_config(merge_instances_dir(raw))
 
 
 def validate_tag(tag: str) -> str:

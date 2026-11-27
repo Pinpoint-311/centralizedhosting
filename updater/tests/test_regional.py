@@ -41,6 +41,7 @@ class FakeRegional:
         self.member = FakeConsole()          # the member's own channel (releases, requests)
         self.steps: dict[str, list] = {}
         self.outcomes: dict[str, dict] = {}
+        self.provisioned: dict[str, dict] = {}
         self.calls: list[tuple[str, str, str, dict]] = []   # (host:port, method, path, headers)
         self.heartbeats: dict[str, int] = {}
         self.lease: float | None = None
@@ -88,8 +89,11 @@ class FakeRegional:
         elif kind == "steps":
             assert set(body) == {"step", "status", "detail"} and body["status"] in ("ok", "failed", "info")
             self.steps.setdefault(oid, []).append(body)
+        elif kind == "provisioned":
+            assert op["kind"] == "provision" and set(body) == {"base_url", "public_url", "api_key"}
+            self.provisioned[oid] = body
         elif kind == "outcome":
-            assert set(body) == {"status", "outcome", "message"}
+            assert set(body) in ({"status", "outcome", "message"}, {"status", "outcome", "message", "archive"})
             assert body["status"] in ("succeeded", "failed", "refused")
             op["status"] = body["status"]
             self.outcomes[oid] = body

@@ -1,0 +1,25 @@
+# /etc/systemd/system/pinpoint-updater-prune.service
+#
+# Deletes town archives (regional.provision.archive_dir) whose kept_until has
+# passed: `pinpoint-updater prune-archives`. Started daily by
+# pinpoint-updater-prune.timer. Needs no Docker access.
+
+[Unit]
+Description=Pinpoint 311 host updater: delete expired town archives
+Documentation=file:///opt/pinpoint-updater/README.md
+
+[Service]
+Type=oneshot
+User=pinpoint-updater
+Group=pinpoint-updater
+Environment=PINPOINT_UPDATER_CONFIG=/etc/pinpoint-updater/instances.yml
+ExecStart=/opt/pinpoint-updater/venv/bin/pinpoint-updater --json prune-archives
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# archive_dir must be writable; change this if it is not under /var/lib/pinpoint-updater.
+ReadWritePaths=/var/lib/pinpoint-updater
+PrivateNetwork=yes
+CapabilityBoundingSet=
+UMask=0077

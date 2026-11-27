@@ -22,6 +22,7 @@ from pinpoint_updater.redact import redact
 from pinpoint_updater.reporting import ConsoleReporter, JsonlReporter, MultiReporter
 from pinpoint_updater import release_report
 from pinpoint_updater.locking import InstanceLock
+from pinpoint_updater.lifecycle import LIFECYCLE_KINDS, Lifecycle
 from pinpoint_updater.regional import ENGINE_KINDS, KINDS, REFUSALS, RegionalOperationSource
 from pinpoint_updater.request_source import (CliRequestSource, HttpRequestSource, LostTrackMarker, RequestSource,
                                              RequestSourceError, TwoPersonApproval, UpgradeRequest)
@@ -50,6 +51,9 @@ class Hooks:
     http_source_factory: Optional[Callable[[UpdaterConfig], RequestSource]] = None
     # Build the regional console source (config, per-instance channel source).
     regional_source_factory: Optional[Callable[[UpdaterConfig, HttpRequestSource], RegionalOperationSource]] = None
+    # Town lifecycle seams (Lifecycle fields: http_status, port_free, sleep,
+    # monotonic, now, aead_factory, token).
+    lifecycle_overrides: dict = {}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -107,6 +111,8 @@ def _parser() -> argparse.ArgumentParser:
     ai.add_argument("--token-file", help="console token file for this instance, relative to its dir or absolute")
     ai.add_argument("--write", action="store_true", help="write the config and systemd drop-in (needs root)")
     sub.add_parser("doctor", help="check the config, cosign, each instance and the timer")
+    pa = sub.add_parser("prune-archives", help="delete town archives past their kept_until (daily timer)")
+    pa.add_argument("--dry-run", action="store_true", help="list what would be deleted; delete nothing")
     return p
 
 
@@ -244,6 +250,9 @@ def _dispatch(args, cfg: UpdaterConfig, source: ReleaseSource, hooks: Hooks) -> 
     if cmd == "releases":
         return _releases(args, cfg, source, hooks)
 
+    if cmd == "prune-archives":
+        return _prune_archives(args, cfg)
+
     if cmd == "poll":
         if hooks.request_source is None and (cfg.regional or any(i.token_file for i in cfg.instances.values())):
             # An instance with a console token: claim and run what admins filed there.
@@ -312,6 +321,30 @@ def _dispatch(args, cfg: UpdaterConfig, source: ReleaseSource, hooks: Hooks) -> 
         return _run_and_print(args, engine, run, lambda: engine.rollback(run, request, confirm))
 
     raise ConfigError(f"unknown command {cmd}")  # pragma: no cover
+
+
+def _prune_archives(args, cfg: UpdaterConfig) -> int:
+    from datetime import datetime, timezone
+
+    from pinpoint_updater import archive
+    prov = cfg.provision
+    if prov is None:
+        print("pinpoint-updater: prune-archives needs regional.provision in the config", file=sys.stderr)
+        return exitcodes.USAGE
+    result = archive.prune(prov.archive_dir, datetime.now(timezone.utc).date(), prov.archive_days,
+                           dry_run=args.dry_run)
+    result["dry_run"] = args.dry_run
+
+    def human():
+        verb = "would delete" if args.dry_run else "deleted"
+        for row in result["removed"]:
+            print(f"  {verb} {row['ref']} (kept until {row['kept_until']})")
+        for name in result["skipped"]:
+            print(f"  skipped {name}: no kept_until could be read")
+        print(f"{len(result['removed'])} {verb}, {len(result['kept'])} kept")
+
+    _out(args, result, human)
+    return exitcodes.OK
 
 
 def _releases(args, cfg, source, hooks) -> int:
@@ -528,7 +561,7 @@ def _poll_regional(args, cfg, source, hooks, members: HttpRequestSource) -> tupl
         entry["pending"] = len(ops)
         for op in ops:
             name = cfg.instance_for_member(op.member) if not op.invalid else None
-            if name is not None and not InstanceLock(cfg.instances[name].dir, name).available():
+            if name is not None and op.kind != "provision" and cfg.instances[name].dir.is_dir() and not InstanceLock(cfg.instances[name].dir, name).available():
                 entry["ran"].append({"operation": op.id, "member": op.member, "outcome": "instance_busy"})
                 continue
             try:
@@ -561,6 +594,10 @@ def _regional_operation(args, cfg, source, hooks, members, regional, op, name) -
 
     if op.invalid:
         return refuse("invalid_request" if op.kind in KINDS else "unsupported", op.invalid)
+    if op.kind in LIFECYCLE_KINDS:
+        # Hosting-contract actions on towns this host sets up: two people
+        # approved in the console; the member's grants are not asked.
+        return _regional_lifecycle(args, cfg, hooks, regional, op, name, req, run, local, refuse)
     if name is None:
         return refuse("unknown_member", f"no instance on this host is member {op.member!r}")
     with regional.heartbeat(req):
@@ -580,3 +617,36 @@ def _regional_operation(args, cfg, source, hooks, members, regional, op, name) -
         # What runs may have changed: tell the member's own console now.
         _publish(args, cfg, source, hooks, members, name, engine, force=True)
     return outcome
+
+
+def _regional_lifecycle(args, cfg, hooks, regional, op, name, req, run, local, refuse) -> RunOutcome:
+    """provision / suspend / resume / decommission (lifecycle.py)."""
+    ok, why = TwoPersonApproval().check(req)
+    if not ok:
+        return refuse("not_confirmed", f"{why}; nothing changed")
+    if cfg.provision is None:
+        return refuse("not_configured", "this host has no regional.provision block; nothing changed")
+    if op.kind != "provision":
+        if name is None:
+            return refuse("unknown_member", f"no instance on this host is member {op.member!r}")
+        if not cfg.is_hosted(name):
+            return refuse("not_hosted", f"{name} was not set up by this host's operator; nothing changed")
+        run.instance = name
+    else:
+        run.instance = op.member
+    runner = hooks.runner_factory() if hooks.runner_factory else Runner()
+
+    def probe_factory(app_url, api_url):
+        return hooks.probe_factory(app_url) if hooks.probe_factory else AppProbe(app_url, api_url=api_url)
+
+    reporter = MultiReporter([LostTrackMarker(req), local, regional.reporter(req)])
+    life = Lifecycle(config=cfg, runner=runner, reporter=reporter, provisioned=regional.provisioned,
+                     probe_factory=probe_factory, **dict(hooks.lifecycle_overrides))
+    with regional.heartbeat(req):
+        if op.kind == "provision":
+            return life.provision(run, op.id, op.payload)
+        if op.kind == "suspend":
+            return life.suspend(run, name)
+        if op.kind == "resume":
+            return life.resume(run, name)
+        return life.decommission(run, name)
