@@ -18,7 +18,7 @@ vi.mock('../../services/api', () => ({ api, default: api }));
 const dialog = vi.hoisted(() => ({ confirm: vi.fn(), alert: vi.fn() }));
 vi.mock('../DialogProvider', () => ({ useDialog: () => dialog }));
 
-import RegionalFrontDoor, { parseJsonObject } from './RegionalFrontDoor';
+import RegionalFrontDoor, { parseJsonObject, hostnameTemplateError } from './RegionalFrontDoor';
 
 const settings = {
     area: { name: 'Service area', short_name: 'Area', bbox: [-75, 40, -74, 41], center: [40.5, -74.5], zoom: 11, languages: ['en', 'es'], demo_banner: null },
@@ -74,6 +74,26 @@ describe('RegionalFrontDoor', () => {
         expect(body.area).toMatchObject({ name: 'Service area', languages: ['en', 'es'], center: [40.5, -74.5], bbox: [-75, 40, -74, 41], zoom: 11 });
         expect(body.road_owners).toEqual({ owner_a: { member: 'alpha' } });
         expect(await screen.findByText('Saved')).toBeTruthy();
+    });
+
+    it('checks and saves the new town address', async () => {
+        expect(hostnameTemplateError('')).toBeUndefined();
+        expect(hostnameTemplateError('{slug}.towns.example.org')).toBeUndefined();
+        expect(hostnameTemplateError('towns.example.org')).toBe('Must contain {slug}');
+        expect(hostnameTemplateError('https://{slug}.example.org')).toBe('Host name only, no https://');
+
+        api.getRegionalSettings.mockResolvedValue({ ...settings, town_hostname_template: '{slug}.old.example.org' });
+        api.updateRegionalSettings.mockImplementation(async (b: unknown) => b);
+        render(<RegionalFrontDoor />);
+        const field = await screen.findByLabelText('New town address') as HTMLInputElement;
+        expect(field.value).toBe('{slug}.old.example.org');
+        fireEvent.change(field, { target: { value: 'towns.example.org' } });
+        expect(screen.getByText('Must contain {slug}')).toBeTruthy();
+        expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.change(field, { target: { value: '{slug}.towns.example.org' } });
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(api.updateRegionalSettings).toHaveBeenCalled());
+        expect(api.updateRegionalSettings.mock.calls[0][0].town_hostname_template).toBe('{slug}.towns.example.org');
     });
 
     it('blocks saving invalid JSON and says why', async () => {

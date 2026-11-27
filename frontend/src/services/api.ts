@@ -35,6 +35,8 @@ import {
     RegionalPartnershipUpdate,
     RegionalOperation,
     RegionalOperationInput,
+    RegionalTownInput,
+    RegionalTownCreated,
     TransferTarget,
     TransferTargetService,
     TransferSendInput,
@@ -2111,9 +2113,16 @@ class ApiClient {
         return this.request<RegionalOperation[]>(`/regional/operations${q}`);
     }
 
-    /** 409 while the member already has an open operation. */
+    /** 409 while the member already has an open operation. decommission carries
+     *  `confirm` (the display name typed); 422 `confirm_mismatch` otherwise. */
     async createRegionalOperation(data: RegionalOperationInput): Promise<RegionalOperation> {
         return this.request<RegionalOperation>('/regional/operations', { method: 'POST', body: JSON.stringify(data) });
+    }
+
+    /** A new hosted town: creates the row and a `provision` operation waiting for approval.
+     *  409 `no_hostname_template` when the settings have no town address. */
+    async createRegionalTown(data: RegionalTownInput): Promise<RegionalTownCreated> {
+        return this.request<RegionalTownCreated>('/regional/towns', { method: 'POST', body: JSON.stringify(data) });
     }
 
     /** 409 `same_person` for the admin who requested it. */

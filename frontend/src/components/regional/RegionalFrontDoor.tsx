@@ -48,6 +48,7 @@ interface Form {
     overview_days: string;
     road_owners: string;
     category_aliases: string;
+    town_hostname_template: string;
 }
 
 const num = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
@@ -69,6 +70,7 @@ function toForm(s: RegionalSettings): Form {
         overview_days: num(s.overview_days),
         road_owners: JSON.stringify(s.road_owners || {}, null, 2),
         category_aliases: JSON.stringify(s.category_aliases || {}, null, 2),
+        town_hostname_template: s.town_hostname_template || '',
     };
 }
 
@@ -82,6 +84,16 @@ export function parseJsonObject(text: string): { value?: Record<string, unknown>
     } catch (err) {
         return { error: err instanceof Error ? `Invalid JSON: ${err.message}` : 'Invalid JSON' };
     }
+}
+
+/** `{slug}.example.org`: a host name with {slug} in it, no scheme. */
+export function hostnameTemplateError(text: string): string | undefined {
+    const t = text.trim();
+    if (!t) return undefined;
+    if (t.length > 200) return 'Up to 200 characters';
+    if (t.includes('://') || t.includes('/')) return 'Host name only, no https://';
+    if (!t.includes('{slug}')) return 'Must contain {slug}';
+    return undefined;
 }
 
 function parseNum(text: string): number | null | undefined {
@@ -299,7 +311,8 @@ export default function RegionalFrontDoor() {
     const bboxError = bboxParts.some(v => v === undefined) || (bboxFilled > 0 && bboxFilled < 4) ? 'All four, as numbers' : undefined;
     const zoomError = zoom === undefined || (zoom !== null && (zoom < 3 || zoom > 19)) ? '3 to 19' : undefined;
     const overviewError = overview === undefined || (overview !== null && (overview < 1 || overview > 366)) ? '1 to 366' : undefined;
-    const invalid = !!(roadOwners.error || aliasesError || centerError || bboxError || zoomError || overviewError);
+    const templateError = hostnameTemplateError(form.town_hostname_template);
+    const invalid = !!(templateError || roadOwners.error || aliasesError || centerError || bboxError || zoomError || overviewError);
 
     const save = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -327,6 +340,7 @@ export default function RegionalFrontDoor() {
             road_owners: roadOwners.value as RegionalSettings['road_owners'],
             category_aliases: aliases.value as Record<string, string>,
             overview_days: (overview as number | null) ?? DEFAULTS.overview_days,
+            town_hostname_template: form.town_hostname_template.trim() || null,
         };
         try {
             const result = await api.updateRegionalSettings(body);
@@ -414,6 +428,20 @@ export default function RegionalFrontDoor() {
                             </div>
                         </fieldset>
                         <Input label="Overview days" inputMode="numeric" value={form.overview_days} onChange={e => set('overview_days', e.target.value)} error={overviewError} />
+                    </Card>
+
+                    <Card className="space-y-4">
+                        <h2 className="text-lg font-semibold text-white">New towns</h2>
+                        <Input
+                            label="New town address"
+                            value={form.town_hostname_template}
+                            onChange={e => set('town_hostname_template', e.target.value)}
+                            error={templateError}
+                            placeholder="{slug}.example.org"
+                            className="font-mono"
+                            maxLength={200}
+                            autoComplete="off"
+                        />
                     </Card>
 
                     <Card className="space-y-4">

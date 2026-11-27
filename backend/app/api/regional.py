@@ -17,18 +17,20 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Request, Response, UploadFile,
                      status)
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_admin
 from app.db.session import get_db
 from app.services import regional as R
+from app.services import regional_hosting as RH
 from app.services import regional_operations as O
 from app.services.admin_audit import record_admin_action
 
@@ -148,6 +150,7 @@ async def _with_link_tokens(db, rows):
             t.c.id.in_([m.id for m in rows])))).all())
         for m in rows:
             vars(m)["system"] = found.get(m.id)
+    await RH.attach(db, rows)
     return rows
 
 
@@ -200,6 +203,16 @@ async def _set_link_token(db, row, prefix: Optional[str], digest: Optional[str])
     vars(row)["link_token_prefix"], vars(row)["link_token_hash"] = prefix, digest
 
 
+# A town this host runs or is setting up: its slug, kind and address follow
+# the lifecycle, not the member form.
+_HOSTED = (RH.PENDING, RH.PROVISIONING, RH.ACTIVE, RH.SUSPENDED)
+
+
+def _hosted(row) -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "error": "hosted", "message": f"{row.display_name} is hosted here. Use its town actions."})
+
+
 async def _member(db, member_id: int):
     from app.models import RegionalMember
 
@@ -249,6 +262,10 @@ async def update_member(member_id: int, body: R.MemberIn, db: AsyncSession = Dep
     from app.models import RegionalMember
 
     row = await _member(db, member_id)
+    if RH.state(row) in _HOSTED and any(
+            f in body.model_fields_set and getattr(body, f) not in (None, getattr(row, f))
+            for f in ("slug", "kind", "base_url", "system")):
+        raise _hosted(row)
     if body.slug and body.slug != row.slug:
         if (await db.execute(select(RegionalMember).where(RegionalMember.slug == body.slug))).scalar_one_or_none():
             raise HTTPException(status_code=409, detail="A member with this slug exists")
@@ -278,6 +295,8 @@ async def update_member(member_id: int, body: R.MemberIn, db: AsyncSession = Dep
 @router.delete("/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_member(member_id: int, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
     row = await _member(db, member_id)
+    if RH.state(row) in _HOSTED:
+        raise _hosted(row)
     slug = row.slug
     await db.delete(row)
     await db.commit()
@@ -653,15 +672,22 @@ async def hub_config(db: AsyncSession = Depends(get_db), token=Depends(require_h
 
 class OperationIn(BaseModel):
     member_id: int
-    kind: Literal["upgrade", "rollback", "restart", "recovery_link"]
+    kind: Literal["upgrade", "rollback", "restart", "recovery_link", "provision", "suspend", "resume", "decommission"]
     tag: Optional[str] = Field(None, max_length=128, pattern=r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
     reason: Optional[str] = Field(None, max_length=500)
+    # decommission only: the member's display name, typed.
+    confirm: Optional[str] = Field(None, max_length=200)
 
 
 async def _operations_ready(db) -> None:
     from app.db import schema_features
 
     if not await schema_features.has(db, "regional_operations"):
+        raise HTTPException(status_code=503, detail="The database has not been migrated yet")
+
+
+async def _lifecycle_ready(db) -> None:
+    if not await RH.ready(db):
         raise HTTPException(status_code=503, detail="The database has not been migrated yet")
 
 
@@ -687,11 +713,46 @@ async def _describe_operations(db, rows):
             steps.setdefault(s.operation_id, []).append(s)
     members = {m.id: m for m in (await db.execute(select(RegionalMember).where(
         RegionalMember.id.in_({r.member_id for r in rows})))).scalars().all()} if rows else {}
-    return [O.describe(r, members.get(r.member_id), steps.get(r.id, [])) for r in rows]
+    payloads = await RH.read_payloads(db, ids)
+    return [O.describe(r, members.get(r.member_id), steps.get(r.id, []), payloads.get(r.id)) for r in rows]
 
 
 def _conflict(error: str, message: str) -> HTTPException:
     return HTTPException(status_code=409, detail={"error": error, "message": message})
+
+
+def _open_conflict() -> HTTPException:
+    return _conflict("operation_open", "This member already has an open operation. Wait for it or cancel it.")
+
+
+def _same_name(typed: Optional[str], name: str) -> bool:
+    def norm(v):
+        return " ".join((v or "").split()).casefold()
+
+    return bool(norm(typed)) and norm(typed) == norm(name)
+
+
+async def _has_open_operation(db, member_id: int) -> bool:
+    from app.models import RegionalOperation
+
+    return bool((await db.execute(select(RegionalOperation.id).where(
+        RegionalOperation.member_id == member_id, RegionalOperation.status.in_(O.OPEN)))).first())
+
+
+async def _last_provision_payload(db, member_id: int) -> Optional[dict]:
+    from app.models import RegionalOperation
+
+    last = (await db.execute(select(RegionalOperation.id).where(
+        RegionalOperation.member_id == member_id, RegionalOperation.kind == "provision")
+        .order_by(RegionalOperation.id.desc()).limit(1))).scalar_one_or_none()
+    return (await RH.read_payloads(db, [last])).get(last) if last else None
+
+
+async def _requested(db, admin, background, row, member, **extra) -> None:
+    details = {"operation_id": row.id, "member_id": member.id, "slug": member.slug, "kind": row.kind,
+               "tag": row.tag, **extra}
+    await _audit(db, admin, "regional_operation_requested", details)
+    background.add_task(O.notify_admins, "requested", row.id)
 
 
 @router.get("/operations")
@@ -711,7 +772,9 @@ async def list_operations(member_id: Optional[int] = None, db: AsyncSession = De
 async def create_operation(body: OperationIn, background: BackgroundTasks, db: AsyncSession = Depends(get_db),
                            admin=Depends(get_current_admin)):
     """Ask the host operator to act on one member. Runs only after a second
-    admin approves, and only where the member allows it."""
+    admin approves; upgrade, rollback and restart only where the member
+    allows it. Suspend, resume and decommission act on a town this host runs;
+    provision here retries a town whose setup failed (new towns: POST /towns)."""
     from sqlalchemy.exc import IntegrityError
 
     from app.models import RegionalOperation
@@ -719,30 +782,153 @@ async def create_operation(body: OperationIn, background: BackgroundTasks, db: A
 
     await _operations_ready(db)
     member = await _member(db, body.member_id)
-    if member.kind != "member":
-        raise HTTPException(status_code=422, detail="Only members have an instance to operate")
-    if R.is_external(member):
-        raise _conflict("external_system", f"{member.display_name} runs another system: nothing to operate")
-    if body.kind == "upgrade" and not body.tag:
-        raise HTTPException(status_code=422, detail="Name the release to upgrade to")
+    current = RH.state(member)
+    payload = None
+    if body.kind in RH.LIFECYCLE_KINDS:
+        await _lifecycle_ready(db)
+        if body.kind == "provision":
+            if current != RH.FAILED:
+                raise _conflict("wrong_state", "Only a town whose setup failed can be set up again")
+            payload = await _last_provision_payload(db, member.id)
+            if not payload:
+                raise _conflict("wrong_state", "Set up new towns with New town")
+        elif current != RH.NEEDS[body.kind]:
+            raise _conflict("wrong_state", f"{member.display_name} is {current or 'not hosted here'}")
+        if body.kind == "decommission" and not _same_name(body.confirm, member.display_name):
+            raise HTTPException(status_code=422, detail={"error": "confirm_mismatch",
+                                                         "message": "Type the town's name to confirm"})
+    else:
+        if member.kind != "member":
+            raise HTTPException(status_code=422, detail="Only members have an instance to operate")
+        if R.is_external(member):
+            raise _conflict("external_system", f"{member.display_name} runs another system: nothing to operate")
+        if current is not None and current != RH.ACTIVE and body.kind in RH.NEED_ACTIVE:
+            raise _conflict("not_active", f"{member.display_name} is {current}")
+        if body.kind == "upgrade" and not body.tag:
+            raise HTTPException(status_code=422, detail="Name the release to upgrade to")
     await O.expire_stale(db)
-    if (await db.execute(select(RegionalOperation.id).where(
-            RegionalOperation.member_id == member.id, RegionalOperation.status.in_(O.OPEN)))).first():
-        raise _conflict("operation_open", "This member already has an open operation. Wait for it or cancel it.")
+    if await _has_open_operation(db, member.id):
+        raise _open_conflict()
     row = RegionalOperation(member_id=member.id, kind=body.kind, tag=body.tag if body.kind == "upgrade" else None,
                             reason=(body.reason or "").strip() or None, status=O.PENDING_APPROVAL,
                             requested_by=actor_name(admin))
     db.add(row)
     try:
+        await db.flush()
+        if payload is not None:
+            await RH.write_payload(db, row.id, payload)
+            await RH.move(db, member, RH.PENDING, before=current)
         await db.commit()
     except IntegrityError:  # another admin filed one at the same moment
         await db.rollback()
-        raise _conflict("operation_open", "This member already has an open operation. Wait for it or cancel it.")
+        raise _open_conflict()
     await db.refresh(row)
-    await _audit(db, admin, "regional_operation_requested", {
-        "operation_id": row.id, "member_id": member.id, "slug": member.slug, "kind": row.kind, "tag": row.tag})
-    background.add_task(O.notify_admins, "requested", row.id)
-    return O.describe(row, member, [])
+    await _requested(db, admin, background, row, member)
+    return O.describe(row, member, [], payload)
+
+
+class TownIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    display_name: Optional[str] = Field(None, min_length=1, max_length=200)
+    slug: Optional[str] = None
+    municipality: Optional[str] = Field(None, max_length=200)
+    color: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    admin_email: Optional[str] = Field(None, max_length=255)
+    from_member_id: Optional[int] = None
+    reason: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("slug")
+    @classmethod
+    def _slug(cls, v):
+        if v is not None and not RH.TOWN_SLUG.match(v):
+            raise ValueError("slug must be lowercase letters, digits or - (up to 41)")
+        return v
+
+    @field_validator("color")
+    @classmethod
+    def _color(cls, v):
+        if v is not None and not R.COLOR.match(v):
+            raise ValueError("color must be #rrggbb")
+        return v
+
+    @field_validator("admin_email")
+    @classmethod
+    def _email(cls, v):
+        if v is None or not v.strip():
+            return None
+        v = v.strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
+            raise ValueError("admin_email must be an email address")
+        return v
+
+
+@router.post("/towns", status_code=status.HTTP_201_CREATED)
+async def request_town(body: TownIn, background: BackgroundTasks, db: AsyncSession = Depends(get_db),
+                       admin=Depends(get_current_admin)):
+    """Ask the host operator to set up a town: a new member row, or an existing
+    non-participating row converted (its contacts kept). Waits for a second
+    admin like any operation."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models import RegionalMember, RegionalOperation
+    from app.services.upgrades import actor_name
+
+    await _operations_ready(db)
+    await _lifecycle_ready(db)
+    template = (await read_settings(db)).town_hostname_template
+    if not template:
+        raise _conflict("no_hostname_template", "Set the new town address in Settings first")
+    if body.from_member_id is not None:
+        row = await _member(db, body.from_member_id)
+        if row.kind != "non_member":
+            raise _conflict("not_convertible", f"{row.display_name} already takes part")
+        if RH.state(row) not in (None, RH.DECOMMISSIONED):
+            raise _hosted(row)
+        if await _has_open_operation(db, row.id):
+            raise _open_conflict()
+        slug = body.slug or row.slug
+        if not RH.TOWN_SLUG.match(slug):
+            raise HTTPException(status_code=422, detail="Choose an ID of lowercase letters, digits or -")
+    else:
+        if not body.slug or not body.display_name:
+            raise HTTPException(status_code=422, detail="slug and display_name are required")
+        row, slug = None, body.slug
+    if (await db.execute(select(RegionalMember.id).where(
+            RegionalMember.slug == slug, RegionalMember.id != (row.id if row else 0)))).first():
+        raise _conflict("slug_taken", "A member with this ID exists")
+    if row is None:
+        row = RegionalMember(kind="member", slug=slug, display_name=body.display_name, aliases=[],
+                             road_categories=[], color="#6366f1", sort_order=0)
+        db.add(row)
+    row.slug = slug
+    for field in ("display_name", "municipality", "color", "phone"):
+        if getattr(body, field) is not None:
+            setattr(row, field, getattr(body, field))
+    before = RH.state(row) if row is not None else None
+    hostname = RH.hostname_for(template, slug)
+    payload = {"display_name": row.display_name, "slug": slug, "municipality": row.municipality,
+               "color": row.color, "phone": row.phone, "admin_email": body.admin_email,
+               "from_member_id": body.from_member_id, "hostname": hostname}
+    op = RegionalOperation(member_id=None, kind="provision", reason=(body.reason or "").strip() or None,
+                           status=O.PENDING_APPROVAL, requested_by=actor_name(admin))
+    try:
+        await db.flush()
+        op.member_id = row.id
+        db.add(op)
+        await db.flush()
+        await RH.write_payload(db, op.id, payload)
+        await RH.move(db, row, RH.PENDING, hostname=hostname, before=before)
+        await db.commit()
+    except IntegrityError:  # the same ID or an operation filed at the same moment
+        await db.rollback()
+        raise _conflict("slug_taken", "A member with this ID exists, or this town has an open operation")
+    await db.refresh(row)
+    await db.refresh(op)
+    await _with_link_tokens(db, [row])
+    await _requested(db, admin, background, op, row, hostname=hostname, from_member_id=body.from_member_id)
+    return {"member": R.describe_member(row), "operation": O.describe(op, row, [], payload)}
 
 
 @router.post("/operations/{operation_id}/approve")
@@ -779,6 +965,28 @@ async def approve_operation(operation_id: int, background: BackgroundTasks, db: 
     return (await _describe_operations(db, [row]))[0]
 
 
+async def _undo_provision_request(db, row, member) -> Optional[str]:
+    """A provision cancelled before it was claimed leaves the row as it was:
+    a retry goes back to failed, a converted row to what it was (not hosted,
+    or retired), a new row is deleted. Returns what happened (no commit)."""
+    from sqlalchemy import delete
+
+    from app.models import RegionalOperation
+
+    hosting = RH.member_hosting(member) or {}
+    before = hosting.get("before")
+    payload = (await RH.read_payloads(db, [row.id])).get(row.id) or {}
+    if before in (RH.FAILED, RH.DECOMMISSIONED):
+        await RH.move(db, member, before)
+        return before
+    if payload.get("from_member_id"):
+        await RH.write(db, member, None)
+        return "not_hosted"
+    await db.execute(delete(RegionalOperation).where(RegionalOperation.member_id == member.id))
+    await db.delete(member)
+    return "deleted"
+
+
 @router.post("/operations/{operation_id}/cancel")
 async def cancel_operation(operation_id: int, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
     """Before the operator claims it. Stopping never needs a second person."""
@@ -795,8 +1003,12 @@ async def cancel_operation(operation_id: int, db: AsyncSession = Depends(get_db)
         await db.refresh(row)
         raise _conflict("not_cancellable", f"This operation is {row.status.replace('_', ' ')}; "
                                            "only one the operator has not started can be cancelled")
-    await db.commit()
     await db.refresh(row)
-    await _audit(db, admin, "regional_operation_cancelled", {"operation_id": row.id, "member_id": row.member_id,
-                                                             "kind": row.kind})
-    return (await _describe_operations(db, [row]))[0]
+    described = (await _describe_operations(db, [row]))[0]
+    details = {"operation_id": row.id, "member_id": row.member_id, "kind": row.kind}
+    if row.kind == "provision" and await RH.ready(db):
+        member = await _member(db, row.member_id)
+        details["town"] = await _undo_provision_request(db, row, member)
+    await db.commit()
+    await _audit(db, admin, "regional_operation_cancelled", details)
+    return described

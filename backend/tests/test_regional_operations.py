@@ -271,7 +271,7 @@ async def test_only_approved_operations_are_offered_and_one_claim_wins(h):
         oid = await approved(c, h, kind="upgrade", tag="v1.9.0", reason="patch")
         offered = (await c.get("/api/internal/regional/operations", headers=tok)).json()
         assert offered == [{"id": oid, "member": "alder", "kind": "upgrade", "tag": "v1.9.0", "reason": "patch",
-                            "requested_by": "alice", "approved_by": "bob"}]
+                            "requested_by": "alice", "approved_by": "bob", "payload": None}]
         url = f"/api/internal/regional/operations/{oid}/claim"
         results = await asyncio.gather(*[c.post(url, headers=tok) for _ in range(5)])
         assert sorted(r.status_code for r in results) == [200, 409, 409, 409, 409]

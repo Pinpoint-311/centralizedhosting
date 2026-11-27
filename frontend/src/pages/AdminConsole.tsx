@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { resolveMapProviderConfig, mapProviderReady, RawMapsConfig } from '../maps';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
@@ -701,10 +701,18 @@ export default function AdminConsole() {
     };
     const contentRef = useRef<HTMLDivElement>(null);
 
+    /* A link to a section (`#frontdoor` from the Members page) or back/forward
+     * moves to that section when this console has it. */
+    const onHashChange = useCallback((hash: string) => {
+        const tabs = isHost ? HOST_TABS : TABS;
+        if ((tabs as readonly string[]).includes(hash)) setCurrentTab(hash as Tab);
+    }, [isHost]);
+
     // URL hashing, dynamic titles, and scroll-to-top
     const { updateHash, updateTitle, scrollToTop, focusMain } = usePageNavigation({
         baseTitle: settings?.township_name ? `Admin Console | ${settings.township_name}` : 'Admin Console',
         scrollContainerRef: contentRef,
+        onHashChange,
     });
 
     /* First render is arrival, not navigation. Moving focus on mount would rip

@@ -1,6 +1,8 @@
 import React from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
+import type { RegionalOperationKind, RegionalOperationStatus } from '../../types';
+
 /**
  * Small pieces the regional console tabs share. Built from the same classes
  * the existing admin tabs use (Users, Open311 keys), nothing new.
@@ -85,4 +87,22 @@ export function formatDate(value: string | null | undefined): string {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date(value);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+export const IN_PROGRESS: readonly RegionalOperationStatus[] = ['approved', 'running'];
+export const OPEN: readonly RegionalOperationStatus[] = ['pending_approval', 'approved', 'running'];
+
+/** "Upgrade Alder to v1.9.1" */
+export function describeOperation(kind: RegionalOperationKind, member: string, tag?: string | null): string {
+    switch (kind) {
+        case 'upgrade': return `Upgrade ${member} to ${tag || 'a new release'}`;
+        case 'rollback': return `Roll back ${member}`;
+        case 'restart': return `Restart ${member}`;
+        case 'recovery_link': return `Send ${member} a recovery link`;
+        case 'provision': return `Set up ${member}`;
+        case 'suspend': return `Suspend ${member}`;
+        case 'resume': return `Resume ${member}`;
+        case 'decommission': return `Decommission ${member}`;
+        default: return `${kind} ${member}`;
+    }
 }

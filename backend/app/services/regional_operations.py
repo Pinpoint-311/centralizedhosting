@@ -28,7 +28,7 @@ from app.services.upgrades import aware, iso, now_utc
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("upgrade", "rollback", "restart", "recovery_link")
+KINDS = ("upgrade", "rollback", "restart", "recovery_link", "provision", "suspend", "resume", "decommission")
 PENDING_APPROVAL, APPROVED, RUNNING = "pending_approval", "approved", "running"
 SUCCEEDED, FAILED, REFUSED, CANCELLED = "succeeded", "failed", "refused", "cancelled"
 OPEN = (PENDING_APPROVAL, APPROVED, RUNNING)
@@ -46,14 +46,14 @@ def lease_until(now: Optional[datetime] = None) -> datetime:
     return (now or now_utc()) + timedelta(minutes=LEASE_MINUTES)
 
 
-def describe(op, member=None, steps: Optional[Iterable] = None) -> Dict[str, Any]:
+def describe(op, member=None, steps: Optional[Iterable] = None, payload: Optional[dict] = None) -> Dict[str, Any]:
     d = {"id": op.id, "member_id": op.member_id, "member": getattr(member, "slug", None),
          "member_name": getattr(member, "display_name", None), "kind": op.kind, "tag": op.tag,
          "reason": op.reason, "status": op.status, "requested_by": op.requested_by,
          "approved_by": op.approved_by, "claimed_at": iso(op.claimed_at),
          "lease_expires_at": iso(op.lease_expires_at), "finished_at": iso(op.finished_at),
          "outcome": op.outcome, "message": op.message, "created_at": iso(op.created_at),
-         "updated_at": iso(op.updated_at)}
+         "updated_at": iso(op.updated_at), "payload": payload}
     if steps is not None:
         d["steps"] = [{"at": iso(s.at), "step": s.step, "status": s.status, "detail": s.detail} for s in steps]
     return d
@@ -63,7 +63,9 @@ def what(op, member=None) -> str:
     """An operation as a person reads it: "Upgrade Alder Township to v1.9.0"."""
     name = getattr(member, "display_name", None) or getattr(member, "slug", None) or f"member {op.member_id}"
     return {"upgrade": f"Upgrade {name} to {op.tag}", "rollback": f"Roll back {name}",
-            "restart": f"Restart {name}", "recovery_link": f"Send {name} a lockout-recovery link"}.get(op.kind, op.kind)
+            "restart": f"Restart {name}", "recovery_link": f"Send {name} a lockout-recovery link",
+            "provision": f"Set up {name}", "suspend": f"Suspend {name}", "resume": f"Resume {name}",
+            "decommission": f"Decommission {name}"}.get(op.kind, op.kind)
 
 
 async def expire_stale(db, *, operation_id: Optional[int] = None, now: Optional[datetime] = None) -> List[int]:
@@ -89,6 +91,9 @@ async def expire_stale(db, *, operation_id: Optional[int] = None, now: Optional[
             .execution_options(synchronize_session=False))
         if result.rowcount == 1:
             expired.append(op.id)
+            from app.services import regional_hosting
+
+            await regional_hosting.on_finish(db, op, succeeded=False)
     if expired:
         await db.commit()
         for oid in expired:
@@ -128,8 +133,9 @@ async def notify_admins(kind: str, operation_id: int) -> None:
         if kind == "approved":
             rows.append(("Approved by", op.approved_by))
             subject = f"{town}: {title} approved"
-            lead = (f"{op.approved_by} approved this. The host operator runs it on its next pass, "
-                    "and only if the member allows it.")
+            lead = (f"{op.approved_by} approved this. The host operator runs it on its next pass"
+                    + ("." if op.kind in ("provision", "suspend", "resume", "decommission")
+                       else ", and only if the member allows it."))
         else:
             subject = f"{town}: {title} needs a second admin's approval"
             lead = (f"{op.requested_by} asked for this. It runs only after a different admin approves it "

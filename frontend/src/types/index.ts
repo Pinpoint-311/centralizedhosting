@@ -780,12 +780,46 @@ export interface RegionalMember {
     has_link_token?: boolean;
     /** member kind only: the other system the town runs; null = Pinpoint. */
     system?: RegionalMemberSystem | null;
+    /** Read-only. Null = not hosted by this host. docs/design/regional-operations.md Part 2 */
+    hosting?: RegionalHosting | null;
     sort_order: number;
     created_at: string | null;
     updated_at: string | null;
 }
 
 export type RegionalSystemProvider = 'seeclickfix';
+
+export type RegionalHostingState = 'pending' | 'provisioning' | 'active' | 'suspended' | 'decommissioned' | 'failed';
+
+export interface RegionalArchive {
+    ref: string;
+    kept_until: string;
+}
+
+/** A town this host runs: set up, suspended, retired. */
+export interface RegionalHosting {
+    state: RegionalHostingState;
+    hostname?: string | null;
+    since?: string | null;
+    archive?: RegionalArchive | null;
+}
+
+/** POST /api/regional/towns */
+export interface RegionalTownInput {
+    display_name: string;
+    slug: string;
+    municipality?: string | null;
+    color?: string | null;
+    phone?: string | null;
+    admin_email?: string | null;
+    /** An existing non_member row to convert (its contacts are kept). */
+    from_member_id?: number | null;
+}
+
+export interface RegionalTownCreated {
+    member?: RegionalMember;
+    operation?: RegionalOperation;
+}
 
 export interface RegionalMemberSystem {
     provider: RegionalSystemProvider;
@@ -794,7 +828,7 @@ export interface RegionalMemberSystem {
 }
 
 /** Create/update body: everything but the server-owned fields. */
-export type RegionalMemberInput = Partial<Omit<RegionalMember, 'id' | 'has_api_key' | 'has_link_token' | 'created_at' | 'updated_at'>>;
+export type RegionalMemberInput = Partial<Omit<RegionalMember, 'id' | 'has_api_key' | 'has_link_token' | 'hosting' | 'created_at' | 'updated_at'>>;
 
 export interface RegionalMemberCheck {
     /** 'external': a member on another system; nothing was called. */
@@ -851,6 +885,10 @@ export interface RegionalSettings {
     road_owners: Record<string, Record<string, unknown>>;
     category_aliases: Record<string, string>;
     overview_days: number;
+    /** Address a new town gets, e.g. `{slug}.example.org`. Must contain {slug}. */
+    town_hostname_template?: string | null;
+    /** How long a decommissioned town's archive is kept, when the server says. */
+    town_archive_days?: number | null;
 }
 
 export interface RegionalHubToken {
@@ -871,7 +909,9 @@ export interface RegionalHubToken {
 // ============ Regional operations (host role) ============
 // Shapes from docs/design/regional-operations.md.
 
-export type RegionalOperationKind = 'upgrade' | 'rollback' | 'restart' | 'recovery_link';
+export type RegionalOperationKind =
+    'upgrade' | 'rollback' | 'restart' | 'recovery_link'
+    | 'provision' | 'suspend' | 'resume' | 'decommission';
 
 export type RegionalOperationStatus =
     'pending_approval' | 'approved' | 'running' | 'succeeded' | 'failed' | 'refused' | 'cancelled';
@@ -903,6 +943,10 @@ export interface RegionalOperation {
     created_at: string | null;
     updated_at: string | null;
     steps?: RegionalOperationStep[];
+    /** provision: the town's fields and hostname. Never secrets. */
+    payload?: (Partial<RegionalTownInput> & { hostname?: string | null; archive?: RegionalArchive | null }) | null;
+    /** decommission: where the archive is and until when it is kept. */
+    archive?: RegionalArchive | null;
 }
 
 export interface RegionalOperationInput {
@@ -910,6 +954,8 @@ export interface RegionalOperationInput {
     kind: RegionalOperationKind;
     tag?: string | null;
     reason?: string | null;
+    /** decommission: the member's display name, typed. */
+    confirm?: string;
 }
 
 // ============ Transfers between agencies ============

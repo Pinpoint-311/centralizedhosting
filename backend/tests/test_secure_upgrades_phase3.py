@@ -541,6 +541,8 @@ def test_route_access_labels_the_updater_channel():
         ("POST", "/api/internal/regional/operations/{operation_id}/heartbeat"),
         ("POST", "/api/internal/regional/operations/{operation_id}/steps"),
         ("POST", "/api/internal/regional/operations/{operation_id}/outcome"),
+        # Town lifecycle (tests/test_regional_town_lifecycle.py).
+        ("POST", "/api/internal/regional/operations/{operation_id}/provisioned"),
     }
     assert all(route_access(r) == UPDATER for r in internal)
     assert "updater token" in access_note(internal[0]).lower()

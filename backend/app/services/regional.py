@@ -19,6 +19,9 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.regional_hosting import SUSPENDED, SUSPENDED_NOTE, member_hosting, on_front_door
+from app.services.regional_hosting import state as hosting_state
+
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -84,6 +87,16 @@ class RegionalSettingsModel(_Strict):
     road_owners: Dict[str, RoadOwner] = {}
     category_aliases: Dict[str, str] = {}
     overview_days: int = Field(90, ge=1, le=366)
+    # Where a new hosted town is reached, e.g. "{slug}.example.org" (host name
+    # only). Null: the console cannot set up towns.
+    town_hostname_template: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("town_hostname_template")
+    @classmethod
+    def _town_hostname_template(cls, v):
+        from app.services.regional_hosting import validate_template
+
+        return validate_template(v)
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +239,8 @@ def describe_member(row) -> Dict[str, Any]:
     out["has_api_key"] = bool(row.api_key_encrypted)
     out["has_link_token"] = bool(link_token_hash(row))
     out["system"] = member_system(row) if row.kind == "member" else None
+    hosting = member_hosting(row)
+    out["hosting"] = {k: v for k, v in hosting.items() if k != "before"} if hosting else None
     out["created_at"] = row.created_at
     out["updated_at"] = row.updated_at
     return out
@@ -262,7 +277,17 @@ def build_hub_config(settings: RegionalSettingsModel, members: List[Any],
     external: set = set()
     for m in sorted(members, key=lambda r: (r.sort_order or 0, r.display_name)):
         system = member_system(m) if m.kind == "member" else None
-        if system is not None:
+        if m.kind == "member" and not on_front_door(m):
+            # A town this host runs that is not up (being set up, failed,
+            # suspended): residents get its contacts, never a filing.
+            note = m.note
+            if hosting_state(m) == SUSPENDED:
+                note = f"{SUSPENDED_NOTE} {note}" if note else SUSPENDED_NOTE
+            non_members[m.municipality or m.display_name] = {
+                "display_name": m.display_name, "phone": m.phone, "website": m.website,
+                "email": m.email, "note": note, "tool_name": m.tool_name, "tool_url": m.tool_url,
+            }
+        elif system is not None:
             external.add(m.slug)
             out_members[m.slug] = {
                 "display_name": m.display_name, "municipality": m.municipality or None,

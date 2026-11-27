@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -16,13 +16,17 @@ const api = vi.hoisted(() => ({
     issueRegionalMemberLinkToken: vi.fn(),
     deleteRegionalMemberLinkToken: vi.fn(),
     uploadImage: vi.fn(),
+    getRegionalOperations: vi.fn(),
+    getRegionalSettings: vi.fn(),
+    createRegionalOperation: vi.fn(),
+    createRegionalTown: vi.fn(),
 }));
 vi.mock('../../services/api', () => ({ api, default: api }));
 
 const dialog = vi.hoisted(() => ({ confirm: vi.fn(), alert: vi.fn() }));
 vi.mock('../DialogProvider', () => ({ useDialog: () => dialog }));
 
-import RegionalMembers from './RegionalMembers';
+import RegionalMembers, { TOWN_POLL_MS } from './RegionalMembers';
 
 const base = {
     municipality: null, is_host_agency: false, base_url: null, public_url: null, color: '#6366f1',
@@ -35,8 +39,10 @@ const gamma = { ...base, id: 3, slug: 'gamma', kind: 'agency' as const, display_
 
 beforeEach(() => {
     api.getRegionalMembers.mockResolvedValue([alpha, beta, gamma]);
+    api.getRegionalOperations.mockResolvedValue([]);
+    api.getRegionalSettings.mockResolvedValue({});
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 describe('RegionalMembers', () => {
     it('groups members by kind and shows whether a key is stored', async () => {
@@ -238,6 +244,228 @@ describe('RegionalMembers', () => {
             await userEvent.click(within(dialogEl).getByRole('button', { name: 'Save' }));
             await waitFor(() => expect(api.updateRegionalMember).toHaveBeenCalled());
             expect(api.updateRegionalMember.mock.calls[0][1]).toMatchObject({ system: null });
+        });
+    });
+    describe('hosted towns', () => {
+        const TEMPLATE = '{slug}.towns.example.org';
+        const birchfield = { ...base, id: 5, slug: 'birchfield', kind: 'non_member' as const, display_name: 'Birchfield',
+            municipality: 'Birchfield Twp', phone: '555-0100', color: '#123456' };
+        const hosted = (id: number, name: string, state: string, extra: Record<string, unknown> = {}) => ({
+            ...base, id, slug: name.toLowerCase(), kind: 'member' as const, display_name: name,
+            hosting: { state, hostname: `${name.toLowerCase()}.towns.example.org`, since: '2026-11-01T00:00:00Z', ...extra },
+        });
+        const opFor = (over: Record<string, unknown>) => ({
+            id: 70, member_id: 10, kind: 'provision', tag: null, reason: null, status: 'running',
+            requested_by: 'ben', approved_by: 'ana', claimed_at: '2026-11-20T10:00:00Z', lease_expires_at: null,
+            finished_at: null, outcome: null, message: null, created_at: '2026-11-20T10:00:00Z', updated_at: null,
+            steps: [], ...over,
+        });
+
+        it('offers New town next to Add member', async () => {
+            render(<RegionalMembers />);
+            expect(await screen.findByRole('button', { name: 'New town' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Add member' })).toBeTruthy();
+        });
+
+        it('prefills from an existing town, shows the address it will get, and files it', async () => {
+            api.getRegionalSettings.mockResolvedValue({ town_hostname_template: TEMPLATE });
+            api.getRegionalMembers
+                .mockResolvedValueOnce([alpha, birchfield])
+                .mockResolvedValue([alpha, { ...birchfield, hosting: { state: 'pending' } }]);
+            api.createRegionalTown.mockResolvedValue({});
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'New town' }));
+            const dialogEl = await screen.findByRole('dialog');
+            const existing = within(dialogEl).getByLabelText('Existing town') as HTMLSelectElement;
+            // Only non-participating rows can be converted.
+            expect(Array.from(existing.options).map(o => o.textContent)).toEqual(['None (new)', 'Birchfield']);
+            expect(within(dialogEl).getByTestId('town-address').textContent).toContain('{slug}.towns.example.org');
+
+            fireEvent.change(existing, { target: { value: '5' } });
+            expect((within(dialogEl).getByLabelText(/^Name(?! in)/) as HTMLInputElement).value).toBe('Birchfield');
+            expect((within(dialogEl).getByLabelText('Name in boundary data') as HTMLInputElement).value).toBe('Birchfield Twp');
+            expect((within(dialogEl).getByLabelText('Phone') as HTMLInputElement).value).toBe('555-0100');
+            expect((within(dialogEl).getByLabelText(/^ID/) as HTMLInputElement).value).toBe('birchfield');
+            expect(within(dialogEl).getByTestId('town-address').textContent).toContain('birchfield.towns.example.org');
+
+            await userEvent.type(within(dialogEl).getByLabelText('Admin email'), 'clerk@birchfield.example');
+            await userEvent.click(within(dialogEl).getByRole('button', { name: 'Request' }));
+            await waitFor(() => expect(api.createRegionalTown).toHaveBeenCalled());
+            expect(api.createRegionalTown.mock.calls[0][0]).toEqual({
+                display_name: 'Birchfield', slug: 'birchfield', municipality: 'Birchfield Twp', color: '#123456',
+                phone: '555-0100', admin_email: 'clerk@birchfield.example', from_member_id: 5,
+            });
+            expect((await screen.findByRole('status')).textContent).toBe('Set up Birchfield: waiting for approval');
+            expect(within(screen.getByRole('region', { name: 'Non-participating' })).getByText('Setting up')).toBeTruthy();
+        });
+
+        it('files a brand-new town with the typed fields and its own address', async () => {
+            api.getRegionalSettings.mockResolvedValue({ town_hostname_template: TEMPLATE });
+            api.createRegionalTown.mockResolvedValue({});
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'New town' }));
+            const dialogEl = await screen.findByRole('dialog');
+            await userEvent.type(within(dialogEl).getByLabelText(/^Name(?! in)/), 'Lakemoor');
+            await userEvent.type(within(dialogEl).getByLabelText(/^ID/), 'lakemoor');
+            expect(within(dialogEl).getByTestId('town-address').textContent).toContain('lakemoor.towns.example.org');
+            await userEvent.type(within(dialogEl).getByLabelText('Admin email'), 'not-an-email');
+            const submit = within(dialogEl).getByRole('button', { name: 'Request' }) as HTMLButtonElement;
+            expect(submit.disabled).toBe(true);
+            await userEvent.clear(within(dialogEl).getByLabelText('Admin email'));
+            expect(submit.disabled).toBe(false);
+            await userEvent.click(submit);
+            await waitFor(() => expect(api.createRegionalTown).toHaveBeenCalled());
+            const body = api.createRegionalTown.mock.calls[0][0];
+            expect(body).toMatchObject({ display_name: 'Lakemoor', slug: 'lakemoor', admin_email: null, phone: null });
+            expect(body).not.toHaveProperty('from_member_id');
+        });
+
+        it('points to Front door settings when no town address is set', async () => {
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'New town' }));
+            const dialogEl = await screen.findByRole('dialog');
+            await userEvent.type(within(dialogEl).getByLabelText(/^Name(?! in)/), 'Lakemoor');
+            await userEvent.type(within(dialogEl).getByLabelText(/^ID/), 'lakemoor');
+            expect(within(dialogEl).getByText(/No town address set/)).toBeTruthy();
+            expect(within(dialogEl).getByRole('link', { name: 'Front door settings' }).getAttribute('href')).toBe('#frontdoor');
+            expect((within(dialogEl).getByRole('button', { name: 'Request' }) as HTMLButtonElement).disabled).toBe(true);
+        });
+
+        it('shows a chip per hosting state and the hostname', async () => {
+            api.getRegionalMembers.mockResolvedValue([
+                hosted(10, 'Lakemoor', 'pending'), hosted(11, 'Aspen', 'provisioning'), hosted(12, 'Birchfield', 'active'),
+                hosted(13, 'Cobalt', 'suspended'), hosted(14, 'Dunmore', 'failed'),
+                { ...hosted(15, 'Elmstead', 'decommissioned', { archive: { ref: 'elmstead.ppa', kept_until: '2027-02-01' } }), kind: 'non_member' as const },
+            ]);
+            render(<RegionalMembers />);
+            const members = await screen.findByRole('region', { name: 'Members' });
+            const row = (name: string) => within(screen.getByText(name).closest('li') as HTMLElement);
+            expect(row('Lakemoor').getByText('Setting up')).toBeTruthy();
+            expect(row('Aspen').getByText('Setting up')).toBeTruthy();
+            expect(row('Birchfield').getByText('Hosted')).toBeTruthy();
+            expect(row('Cobalt').getByText('Suspended')).toBeTruthy();
+            expect(row('Dunmore').getByText('Failed')).toBeTruthy();
+            expect(row('Elmstead').getByText('Retired')).toBeTruthy();
+            expect(row('Elmstead').getByText(/Archive kept until/)).toBeTruthy();
+            expect(within(members).getByText('birchfield.towns.example.org')).toBeTruthy();
+            // Lifecycle actions only where they apply.
+            expect(screen.getAllByRole('button', { name: /^Suspend / }).map(b => b.getAttribute('aria-label'))).toEqual(['Suspend Birchfield']);
+            expect(screen.getAllByRole('button', { name: /^Resume / }).map(b => b.getAttribute('aria-label'))).toEqual(['Resume Cobalt']);
+            expect(screen.getAllByRole('button', { name: /^Decommission / }).map(b => b.getAttribute('aria-label'))).toEqual(['Decommission Cobalt']);
+        });
+
+        it('suspends and resumes after confirming', async () => {
+            api.getRegionalMembers.mockResolvedValue([hosted(12, 'Birchfield', 'active'), hosted(13, 'Cobalt', 'suspended')]);
+            api.createRegionalOperation.mockResolvedValue({});
+            dialog.confirm.mockResolvedValue(true);
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Suspend Birchfield' }));
+            await waitFor(() => expect(api.createRegionalOperation).toHaveBeenCalledWith({ member_id: 12, kind: 'suspend' }));
+            expect(dialog.confirm.mock.calls[0][0].message).toContain('Suspend Birchfield');
+            expect((await screen.findByRole('status')).textContent).toBe('Suspend Birchfield: waiting for approval');
+
+            await userEvent.click(screen.getByRole('button', { name: 'Resume Cobalt' }));
+            await waitFor(() => expect(api.createRegionalOperation).toHaveBeenCalledWith({ member_id: 13, kind: 'resume' }));
+        });
+
+        it('retries the setup of a failed town', async () => {
+            api.getRegionalMembers.mockResolvedValue([hosted(14, 'Dunmore', 'failed')]);
+            api.createRegionalOperation.mockResolvedValue({});
+            dialog.confirm.mockResolvedValue(true);
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Retry setup of Dunmore' }));
+            await waitFor(() => expect(api.createRegionalOperation).toHaveBeenCalledWith({ member_id: 14, kind: 'provision' }));
+            expect((await screen.findByRole('status')).textContent).toBe('Set up Dunmore: waiting for approval');
+        });
+
+        it('files nothing when the suspend confirm is declined', async () => {
+            api.getRegionalMembers.mockResolvedValue([hosted(12, 'Birchfield', 'active')]);
+            dialog.confirm.mockResolvedValue(false);
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Suspend Birchfield' }));
+            await waitFor(() => expect(dialog.confirm).toHaveBeenCalled());
+            expect(api.createRegionalOperation).not.toHaveBeenCalled();
+        });
+
+        it('enables Decommission only once the exact name is typed, then sends it as confirm', async () => {
+            api.getRegionalMembers.mockResolvedValue([hosted(13, 'Cobalt', 'suspended')]);
+            api.getRegionalSettings.mockResolvedValue({ town_archive_days: 90 });
+            api.createRegionalOperation.mockResolvedValue({});
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Decommission Cobalt' }));
+            const dialogEl = await screen.findByRole('dialog');
+            expect(within(dialogEl).getByText(/goes offline for good/).textContent).toContain('90 days');
+            const go = within(dialogEl).getByRole('button', { name: 'Decommission' }) as HTMLButtonElement;
+            const field = within(dialogEl).getByLabelText('Type Cobalt to confirm');
+            expect(go.disabled).toBe(true);
+            await userEvent.type(field, 'cobalt');
+            expect(go.disabled).toBe(true);
+            await userEvent.clear(field);
+            await userEvent.type(field, 'Cobal');
+            expect(go.disabled).toBe(true);
+            await userEvent.type(field, 't');
+            expect(go.disabled).toBe(false);
+            await userEvent.click(go);
+            await waitFor(() => expect(api.createRegionalOperation).toHaveBeenCalledWith({ member_id: 13, kind: 'decommission', confirm: 'Cobalt' }));
+            expect((await screen.findByRole('status')).textContent).toBe('Decommission Cobalt: waiting for approval');
+            await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        });
+
+        it('shows a name mismatch from the server', async () => {
+            api.getRegionalMembers.mockResolvedValue([hosted(13, 'Cobalt', 'suspended')]);
+            api.createRegionalOperation.mockRejectedValue(Object.assign(new Error('x'), { status: 422, detail: { error: 'confirm_mismatch' } }));
+            render(<RegionalMembers />);
+            await userEvent.click(await screen.findByRole('button', { name: 'Decommission Cobalt' }));
+            const dialogEl = await screen.findByRole('dialog');
+            await userEvent.type(within(dialogEl).getByLabelText('Type Cobalt to confirm'), 'Cobalt');
+            await userEvent.click(within(dialogEl).getByRole('button', { name: 'Decommission' }));
+            expect((await within(dialogEl).findByRole('alert')).textContent).toContain('Name does not match.');
+        });
+
+        it('shows the live steps of a running operation and polls only while one is open', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            api.getRegionalMembers.mockResolvedValue([hosted(10, 'Lakemoor', 'provisioning')]);
+            api.getRegionalOperations
+                .mockResolvedValueOnce([opFor({ steps: [{ step: 'validate', status: 'ok', detail: null, at: null }] })])
+                .mockResolvedValueOnce([opFor({ steps: [
+                    { step: 'validate', status: 'ok', detail: null, at: null },
+                    { step: 'render', status: 'ok', detail: null, at: null },
+                ] })])
+                .mockResolvedValue([opFor({ status: 'succeeded', finished_at: '2026-11-20T10:05:00Z' })]);
+            render(<RegionalMembers />);
+            const steps = await screen.findByRole('list', { name: 'Steps: Set up Lakemoor' });
+            expect(within(steps).getByText('Validate')).toBeTruthy();
+            expect(api.getRegionalOperations).toHaveBeenCalledTimes(1);
+
+            await act(async () => { vi.advanceTimersByTime(TOWN_POLL_MS); });
+            await screen.findByText('Render');
+            expect(api.getRegionalOperations).toHaveBeenCalledTimes(2);
+
+            await act(async () => { vi.advanceTimersByTime(TOWN_POLL_MS); });
+            await waitFor(() => expect(screen.queryByRole('list', { name: 'Steps: Set up Lakemoor' })).toBeNull());
+            expect(api.getRegionalOperations).toHaveBeenCalledTimes(3);
+
+            await act(async () => { vi.advanceTimersByTime(TOWN_POLL_MS * 3); });
+            expect(api.getRegionalOperations).toHaveBeenCalledTimes(3);
+        });
+
+        it('does not poll when nothing is open, and disables actions while one is', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            api.getRegionalMembers.mockResolvedValue([hosted(12, 'Birchfield', 'active')]);
+            render(<RegionalMembers />);
+            await screen.findByRole('button', { name: 'Suspend Birchfield' });
+            await act(async () => { vi.advanceTimersByTime(TOWN_POLL_MS * 2); });
+            expect(api.getRegionalOperations).toHaveBeenCalledTimes(1);
+            cleanup();
+
+            api.getRegionalOperations.mockResolvedValue([opFor({ member_id: 12, kind: 'suspend', status: 'pending_approval', approved_by: null, claimed_at: null })]);
+            render(<RegionalMembers />);
+            const row = within((await screen.findByText('Waiting for approval')).closest('li') as HTMLElement);
+            expect((row.getByRole('button', { name: 'Suspend Birchfield' }) as HTMLButtonElement).disabled).toBe(true);
+            // Waiting for approval is open too: it polls.
+            const before = api.getRegionalOperations.mock.calls.length;
+            await act(async () => { vi.advanceTimersByTime(TOWN_POLL_MS); });
+            await waitFor(() => expect(api.getRegionalOperations.mock.calls.length).toBe(before + 1));
         });
     });
 });

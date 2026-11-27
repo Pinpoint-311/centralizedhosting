@@ -3,14 +3,16 @@ import { Loader2, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import { api } from '../../services/api';
 import type {
-    RegionalMember, RegionalOperation, RegionalOperationKind, RegionalOperationStatus,
+    RegionalMember, RegionalOperation, RegionalOperationKind,
 } from '../../types';
 import { Button, Modal, Input, Select, Textarea } from '../ui';
 import { useDialog } from '../DialogProvider';
 import { useAuth } from '../../context/AuthContext';
 import { useOptionalAnnounce } from '../liveAnnounce';
 import { RequestStatusChip, StepList } from '../UpgradeSteps';
-import { TabHeader, Panel, ErrorNote, Loading, Empty, errorText } from './shared';
+import {
+    TabHeader, Panel, ErrorNote, Loading, Empty, errorText, formatDate, IN_PROGRESS, OPEN, describeOperation,
+} from './shared';
 
 /**
  * Regional console > Operations: what the host asks its operator to do on a
@@ -30,19 +32,8 @@ const KINDS: { value: RegionalOperationKind; label: string }[] = [
     { value: 'recovery_link', label: 'Send recovery link' },
 ];
 
-const IN_PROGRESS: readonly RegionalOperationStatus[] = ['approved', 'running'];
-const OPEN: readonly RegionalOperationStatus[] = ['pending_approval', 'approved', 'running'];
+export { IN_PROGRESS, OPEN, describeOperation };
 
-/** "Upgrade Alder to v1.9.1" */
-export function describeOperation(kind: RegionalOperationKind, member: string, tag?: string | null): string {
-    switch (kind) {
-        case 'upgrade': return `Upgrade ${member} to ${tag || 'a new release'}`;
-        case 'rollback': return `Roll back ${member}`;
-        case 'restart': return `Restart ${member}`;
-        case 'recovery_link': return `Send ${member} a recovery link`;
-        default: return `${kind} ${member}`;
-    }
-}
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : '');
 
@@ -71,6 +62,7 @@ export default function RegionalOperations() {
 
     const [ops, setOps] = useState<RegionalOperation[]>([]);
     const [members, setMembers] = useState<RegionalMember[]>([]);
+    const [allMembers, setAllMembers] = useState<RegionalMember[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<number | null>(null);
@@ -95,7 +87,10 @@ export default function RegionalOperations() {
     useEffect(() => {
         loadOps();
         api.getRegionalMembers()
-            .then(list => setMembers(list.filter(m => m.kind === 'member' && !m.system)))
+            .then(list => {
+                setAllMembers(list);
+                setMembers(list.filter(m => m.kind === 'member' && !m.system));
+            })
             .catch(() => { /* the list still shows names the server sent */ });
     }, [loadOps]);
 
@@ -107,9 +102,14 @@ export default function RegionalOperations() {
         return () => clearInterval(t);
     }, [live, loadOps]);
 
-    const memberName = useCallback((o: Pick<RegionalOperation, 'member_id' | 'member_name'>) =>
-        members.find(m => m.id === o.member_id)?.display_name || o.member_name || `Member ${o.member_id}`,
-    [members]);
+    const memberName = useCallback((o: Pick<RegionalOperation, 'member_id' | 'member_name' | 'payload'>) =>
+        allMembers.find(m => m.id === o.member_id)?.display_name || o.member_name || o.payload?.display_name || `Member ${o.member_id}`,
+    [allMembers]);
+
+    /** Where a decommissioned town's archive is: on the operation, else on the member. */
+    const archiveOf = (o: RegionalOperation) => o.archive ?? o.payload?.archive
+        ?? (o.kind === 'decommission' && o.status === 'succeeded'
+            ? allMembers.find(m => m.id === o.member_id)?.hosting?.archive ?? null : null);
 
     const describe = (o: RegionalOperation) => describeOperation(o.kind, memberName(o), o.tag);
 
@@ -229,6 +229,12 @@ export default function RegionalOperations() {
                 </p>
                 {(o.message || o.outcome) && (
                     <p className="text-xs text-white/75 break-words">{o.message || o.outcome}</p>
+                )}
+                {o.kind === 'provision' && o.payload?.hostname && (
+                    <p className="text-xs text-white/60 font-mono break-all">{o.payload.hostname}</p>
+                )}
+                {archiveOf(o)?.kept_until && (
+                    <p className="text-xs text-white/60">Archive kept until {formatDate(archiveOf(o)!.kept_until) || archiveOf(o)!.kept_until}</p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                     {o.status === 'pending_approval' && (

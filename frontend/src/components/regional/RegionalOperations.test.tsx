@@ -53,6 +53,38 @@ describe('RegionalOperations', () => {
         expect(describeOperation('rollback', 'Alder')).toBe('Roll back Alder');
         expect(describeOperation('restart', 'Alder')).toBe('Restart Alder');
         expect(describeOperation('recovery_link', 'Alder')).toBe('Send Alder a recovery link');
+        expect(describeOperation('provision', 'Lakemoor')).toBe('Set up Lakemoor');
+        expect(describeOperation('suspend', 'Lakemoor')).toBe('Suspend Lakemoor');
+        expect(describeOperation('resume', 'Lakemoor')).toBe('Resume Lakemoor');
+        expect(describeOperation('decommission', 'Lakemoor')).toBe('Decommission Lakemoor');
+    });
+
+    it('describes town lifecycle operations, names a new town from its payload, and shows the archive', async () => {
+        api.getRegionalOperations.mockResolvedValue([
+            op({ id: 8, member_id: 40, kind: 'provision', status: 'pending_approval',
+                payload: { display_name: 'Lakemoor', slug: 'lakemoor', hostname: 'lakemoor.towns.example.org' } }),
+            op({ id: 7, member_id: 2, kind: 'decommission', status: 'succeeded', approved_by: 'ana',
+                archive: { ref: 'birch-20261120.ppa', kept_until: '2027-02-18' } }),
+            op({ id: 6, member_id: 2, kind: 'suspend', status: 'succeeded', approved_by: 'ana' }),
+        ]);
+        render(<RegionalOperations />);
+        const waiting = await screen.findByRole('region', { name: 'Needs approval' });
+        expect(within(waiting).getByText('Set up Lakemoor')).toBeTruthy();
+        expect(within(waiting).getByText('lakemoor.towns.example.org')).toBeTruthy();
+        const history = sectionOf('History');
+        expect(within(history).getByText('Decommission Birch')).toBeTruthy();
+        expect(within(history).getByText('Suspend Birch')).toBeTruthy();
+        expect(within(history).getByText(/^Archive kept until /).textContent).toContain('2027');
+    });
+
+    it('falls back to the retired member for the archive', async () => {
+        api.getRegionalMembers.mockResolvedValue([...members,
+            { id: 9, slug: 'elmstead', kind: 'non_member', display_name: 'Elmstead',
+                hosting: { state: 'decommissioned', archive: { ref: 'elmstead.ppa', kept_until: '2027-03-01' } } }]);
+        api.getRegionalOperations.mockResolvedValue([op({ id: 9, member_id: 9, kind: 'decommission', approved_by: 'ana' })]);
+        render(<RegionalOperations />);
+        expect(await screen.findByText('Decommission Elmstead')).toBeTruthy();
+        expect((await screen.findByText(/^Archive kept until /)).textContent).toContain('2027');
     });
 
     it('opens on approvals, then in progress, then history', async () => {

@@ -1,17 +1,23 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Plus, Pencil, Trash2, Activity, KeyRound, Link2, Copy, Check } from 'lucide-react';
+import { Plus, Pencil, Trash2, Activity, KeyRound, Link2, Copy, Check, Building2, Pause, Play, Archive, RotateCcw } from 'lucide-react';
 
 import { api } from '../../services/api';
 import type {
     RegionalMember, RegionalMemberCheck, RegionalMemberInput, RegionalMemberKind, RegionalSystemProvider,
+    RegionalOperation, RegionalSettings,
 } from '../../types';
 import { Button, Modal, Input, Select, Textarea, Chip, Checkbox } from '../ui';
 import { useDialog } from '../DialogProvider';
 import { ImageUploadField } from '../BrandingSettings';
 import {
     TabHeader, Panel, ErrorNote, Loading, Empty, ROW_ICON_BUTTON, ROW_DANGER_BUTTON,
-    errorText, listToText, textToList,
+    errorText, listToText, textToList, describeOperation, IN_PROGRESS, OPEN,
 } from './shared';
+import { RequestStatusChip, StepList } from '../UpgradeSteps';
+import { HostingChip, NewTownModal, DecommissionModal, archiveNote, errorCode } from './TownLifecycle';
+
+/** Re-read operations (and members) this often while one is open. */
+export const TOWN_POLL_MS = 3000;
 
 /**
  * Regional console > Members: the places the front door knows about.
@@ -161,6 +167,14 @@ export default function RegionalMembers() {
     const [linkBusy, setLinkBusy] = useState(false);
     const [linkError, setLinkError] = useState<string | null>(null);
 
+    // Hosted towns: open operations per member, the address template, notices.
+    const [ops, setOps] = useState<RegionalOperation[]>([]);
+    const [settings, setSettings] = useState<RegionalSettings | null>(null);
+    const [townOpen, setTownOpen] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [decommissioning, setDecommissioning] = useState<RegionalMember | null>(null);
+    const [lifecycleBusy, setLifecycleBusy] = useState<number | null>(null);
+
     const load = useCallback(async () => {
         setError(null);
         try {
@@ -173,7 +187,73 @@ export default function RegionalMembers() {
         }
     }, []);
 
-    useEffect(() => { load(); }, [load]);
+    const loadOps = useCallback(async () => {
+        try {
+            const list = await api.getRegionalOperations();
+            setOps(Array.isArray(list) ? list : []);
+        } catch {
+            /* the members list stands on its own */
+        }
+    }, []);
+
+    useEffect(() => {
+        load();
+        loadOps();
+        Promise.resolve()
+            .then(() => api.getRegionalSettings())
+            .then(s => setSettings(s && typeof s === 'object' ? s : null))
+            .catch(() => { /* the New town form says no address is set */ });
+    }, [load, loadOps]);
+
+    // Live: re-read while any operation is open; hosting states move with them.
+    const anyOpen = ops.some(o => OPEN.includes(o.status));
+    useEffect(() => {
+        if (!anyOpen) return;
+        const t = setInterval(() => { loadOps(); load(); }, TOWN_POLL_MS);
+        return () => clearInterval(t);
+    }, [anyOpen, loadOps, load]);
+
+    const openOpFor = (m: RegionalMember) => ops.find(o => o.member_id === m.id && OPEN.includes(o.status));
+
+    const requested = async (what: string) => {
+        const text = `${what}: waiting for approval`;
+        setNotice(text);
+        await Promise.all([loadOps(), load()]);
+    };
+
+    const townCreated = async (name: string) => {
+        setTownOpen(false);
+        await requested(describeOperation('provision', name));
+    };
+
+    const LIFECYCLE_CONFIRM = {
+        suspend: { title: 'Suspend town', confirmText: 'Suspend', variant: 'warning' },
+        resume: { title: 'Resume town', confirmText: 'Resume', variant: 'deploy' },
+        provision: { title: 'Retry setup', confirmText: 'Retry', variant: 'deploy' },
+    } as const;
+
+    const lifecycle = async (m: RegionalMember, kind: 'suspend' | 'resume' | 'provision') => {
+        const what = describeOperation(kind, m.display_name);
+        const ok = await dialog.confirm({ ...LIFECYCLE_CONFIRM[kind], message: `${what}. Needs a second admin.` });
+        if (!ok) return;
+        setLifecycleBusy(m.id);
+        setError(null);
+        try {
+            await api.createRegionalOperation({ member_id: m.id, kind });
+            await requested(what);
+        } catch (err) {
+            setError(errorCode(err) === 'operation_open'
+                ? `${m.display_name} already has an open operation.`
+                : errorText(err, 'Could not request'));
+        } finally {
+            setLifecycleBusy(null);
+        }
+    };
+
+    const decommissionRequested = async (m: RegionalMember) => {
+        setDecommissioning(null);
+        await requested(describeOperation('decommission', m.display_name));
+    };
 
     const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm(p => ({ ...p, [key]: value }));
 
@@ -371,17 +451,30 @@ export default function RegionalMembers() {
             <TabHeader
                 title="Members"
                 action={
-                    <Button
-                        leftIcon={<Plus className="w-4 h-4" />}
-                        onClick={openAdd}
-                        className="w-full sm:w-auto bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500 shadow-lg shadow-primary-500/25"
-                    >
-                        Add member
-                    </Button>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                        <Button
+                            leftIcon={<Building2 className="w-4 h-4" />}
+                            onClick={() => { setNotice(null); setTownOpen(true); }}
+                            className="w-full sm:w-auto bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500 shadow-lg shadow-primary-500/25"
+                        >
+                            New town
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            leftIcon={<Plus className="w-4 h-4" />}
+                            onClick={openAdd}
+                            className="w-full sm:w-auto"
+                        >
+                            Add member
+                        </Button>
+                    </div>
                 }
             />
 
             <ErrorNote message={error} />
+            {notice && (
+                <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">{notice}</p>
+            )}
 
             {loading ? (
                 <Panel><Loading label="Loading members…" /></Panel>
@@ -395,7 +488,7 @@ export default function RegionalMembers() {
                                 <Empty label="None yet." />
                             ) : (
                                 <ul className="divide-y divide-white/5" aria-labelledby={headingId}>
-                                    {rows.map(m => (
+                                    {rows.map(m => { const openOp = openOpFor(m); const archived = archiveNote(m); return (
                                         <li key={m.id} className="px-4 md:px-6 py-4 hover:bg-white/[0.03] transition-all duration-200">
                                             <div className="flex flex-col md:flex-row md:items-center gap-3">
                                                 <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -407,6 +500,9 @@ export default function RegionalMembers() {
                                                     <div className="min-w-0">
                                                         <p className="font-semibold text-white truncate">{m.display_name}</p>
                                                         <p className="text-xs text-white/40 font-mono truncate">{m.slug}</p>
+                                                        {m.hosting?.hostname && (
+                                                            <p className="text-xs text-white/40 font-mono truncate">{m.hosting.hostname}</p>
+                                                        )}
                                                     </div>
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -414,6 +510,8 @@ export default function RegionalMembers() {
                                                     {m.kind === 'member' && (
                                                         <Chip tone="neutral">{systemLabel(m)}</Chip>
                                                     )}
+                                                    {m.hosting && <HostingChip state={m.hosting.state} />}
+                                                    {openOp?.status === 'pending_approval' && <RequestStatusChip status={openOp.status} />}
                                                     {m.is_host_agency && <Chip tone="info">Host</Chip>}
                                                     {m.kind === 'member' && !isExternal(m) && (
                                                         m.has_api_key
@@ -424,7 +522,58 @@ export default function RegionalMembers() {
                                                         <Chip tone="info" icon={Link2}>Link token</Chip>
                                                     )}
                                                 </div>
-                                                <div className="flex items-center gap-1 shrink-0">
+                                                <div className="flex flex-wrap items-center gap-1 shrink-0">
+                                                    {m.hosting?.state === 'active' && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            leftIcon={<Pause className="w-4 h-4" />}
+                                                            onClick={() => lifecycle(m, 'suspend')}
+                                                            isLoading={lifecycleBusy === m.id}
+                                                            disabled={!!openOp || lifecycleBusy !== null}
+                                                            aria-label={`Suspend ${m.display_name}`}
+                                                        >
+                                                            Suspend
+                                                        </Button>
+                                                    )}
+                                                    {m.hosting?.state === 'failed' && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            leftIcon={<RotateCcw className="w-4 h-4" />}
+                                                            onClick={() => lifecycle(m, 'provision')}
+                                                            isLoading={lifecycleBusy === m.id}
+                                                            disabled={!!openOp || lifecycleBusy !== null}
+                                                            aria-label={`Retry setup of ${m.display_name}`}
+                                                        >
+                                                            Retry
+                                                        </Button>
+                                                    )}
+                                                    {m.hosting?.state === 'suspended' && (
+                                                        <>
+                                                            <Button
+                                                                variant="secondary"
+                                                                size="sm"
+                                                                leftIcon={<Play className="w-4 h-4" />}
+                                                                onClick={() => lifecycle(m, 'resume')}
+                                                                isLoading={lifecycleBusy === m.id}
+                                                                disabled={!!openOp || lifecycleBusy !== null}
+                                                                aria-label={`Resume ${m.display_name}`}
+                                                            >
+                                                                Resume
+                                                            </Button>
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                leftIcon={<Archive className="w-4 h-4" />}
+                                                                onClick={() => setDecommissioning(m)}
+                                                                disabled={!!openOp || lifecycleBusy !== null}
+                                                                aria-label={`Decommission ${m.display_name}`}
+                                                            >
+                                                                Decommission
+                                                            </Button>
+                                                        </>
+                                                    )}
                                                     {m.kind === 'member' && !isExternal(m) && (
                                                         <Button
                                                             variant="secondary"
@@ -461,14 +610,39 @@ export default function RegionalMembers() {
                                                     <CheckResult result={checks[m.id]} />
                                                 </div>
                                             )}
+                                            {openOp && IN_PROGRESS.includes(openOp.status) && (
+                                                <div className="mt-3 md:pl-7">
+                                                    <StepList
+                                                        steps={openOp.steps}
+                                                        live
+                                                        label={`Steps: ${describeOperation(openOp.kind, m.display_name, openOp.tag)}`}
+                                                    />
+                                                </div>
+                                            )}
+                                            {archived && <p className="mt-2 md:pl-7 text-xs text-white/50">{archived}</p>}
                                         </li>
-                                    ))}
+                                    ); })}
                                 </ul>
                             )}
                         </Panel>
                     );
                 })
             )}
+
+            <NewTownModal
+                isOpen={townOpen}
+                onClose={() => setTownOpen(false)}
+                members={members}
+                template={settings?.town_hostname_template}
+                onCreated={townCreated}
+            />
+
+            <DecommissionModal
+                member={decommissioning}
+                archiveDays={settings?.town_archive_days}
+                onClose={() => setDecommissioning(null)}
+                onRequested={decommissionRequested}
+            />
 
             <Modal isOpen={!!linkFor} onClose={closeLink} title={linkFor ? `Link token · ${linkFor.display_name}` : 'Link token'}>
                 {linkFor && (

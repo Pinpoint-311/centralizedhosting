@@ -2067,6 +2067,10 @@ class RegionalMember(Base):
     # shows it (app/services/regional.py, SYSTEMS). Null: a Pinpoint instance.
     # Not mapped either, for the same reason as the link token columns.
     system = Column(JSON, nullable=True)
+    # A town this host runs for the member: {"state", "hostname", "since",
+    # "archive"} (app/services/regional_hosting.py). Null: not hosted here.
+    # Not mapped either, for the same reason as the link token columns.
+    hosting = Column(JSON, nullable=True)
     sort_order = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -2074,7 +2078,7 @@ class RegionalMember(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('member', 'non_member', 'agency')", name="ck_regional_members_kind"),
     )
-    __mapper_args__ = {"exclude_properties": ["link_token_prefix", "link_token_hash", "system"]}
+    __mapper_args__ = {"exclude_properties": ["link_token_prefix", "link_token_hash", "system", "hosting"]}
 
 
 class RegionalAgreement(Base):
@@ -2197,8 +2201,9 @@ _OPEN_OPERATION = "status IN ('pending_approval', 'approved', 'running')"
 
 
 class RegionalOperation(Base):
-    """An upgrade, rollback, restart or recovery link for one member: asked
-    for by one console admin, approved by another, run by the host operator.
+    """An upgrade, rollback, restart or recovery link for one member, or a
+    town's provision, suspend, resume or decommission: asked for by one
+    console admin, approved by another, run by the host operator.
 
     status: pending_approval -> approved -> running -> succeeded | failed |
     refused; cancelled before it is claimed. A running operation whose lease
@@ -2220,15 +2225,21 @@ class RegionalOperation(Base):
     finished_at = Column(DateTime(timezone=True), nullable=True)
     outcome = Column(String(32), nullable=True)
     message = Column(String(1000), nullable=True)
+    # What a provision needs (the town's fields and hostname; never a secret).
+    # In the table but not mapped, like regional_members.system: a later
+    # migration added it; app/services/regional_hosting.py reads and writes it.
+    payload = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
-        CheckConstraint("kind IN ('upgrade', 'rollback', 'restart', 'recovery_link')",
+        CheckConstraint("kind IN ('upgrade', 'rollback', 'restart', 'recovery_link', "
+                        "'provision', 'suspend', 'resume', 'decommission')",
                         name="ck_regional_operations_kind"),
         Index("uq_regional_operations_one_open", "member_id", unique=True,
               postgresql_where=text(_OPEN_OPERATION), sqlite_where=text(_OPEN_OPERATION)),
     )
+    __mapper_args__ = {"exclude_properties": ["payload"]}
 
 
 class RegionalOperationStep(Base):
