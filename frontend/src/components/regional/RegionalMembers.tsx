@@ -491,7 +491,7 @@ export default function RegionalMembers() {
                                     {rows.map(m => { const openOp = openOpFor(m); const archived = archiveNote(m); return (
                                         <li key={m.id} className="px-4 md:px-6 py-4 hover:bg-white/[0.03] transition-all duration-200">
                                             <div className="flex flex-col md:flex-row md:items-center gap-3">
-                                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                                <div className="flex items-center gap-3 min-w-0 md:min-w-[11rem] flex-1">
                                                     <span
                                                         className="w-4 h-4 shrink-0 rounded-full ring-1 ring-white/20"
                                                         style={{ backgroundColor: COLOR.test(m.color) ? m.color : DEFAULT_COLOR }}
@@ -505,7 +505,7 @@ export default function RegionalMembers() {
                                                         )}
                                                     </div>
                                                 </div>
-                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                                     <Chip tone="accent">{kindLabel(m.kind)}</Chip>
                                                     {m.kind === 'member' && (
                                                         <Chip tone="neutral">{systemLabel(m)}</Chip>
