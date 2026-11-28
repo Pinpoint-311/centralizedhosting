@@ -14,6 +14,8 @@ LIMITS: Dict[str, Tuple[int, float]] = {
     "photo": (12, 60.0),
     # Per sending member (key "member:<id>"), not per IP: see transfers.py.
     "transfer": (30, 60.0),
+    # A panning map asks once per settled view per layer.
+    "layers": (120, 60.0),
     "default": (120, 60.0),
 }
 _MAX_KEYS = 50_000
@@ -121,4 +123,6 @@ def bucket_for(method: str, path: str) -> Optional[str]:
         return "geocode"
     if path == "/api/open311/v2/photos/screen":
         return "photo"
+    if path.startswith("/api/map-layers/"):
+        return "layers"
     return "default"

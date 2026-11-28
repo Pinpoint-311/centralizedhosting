@@ -12,6 +12,7 @@ import {
     LatLng,
     MapRenderer,
     MarkerHandle,
+    MarkerLayer,
     MarkerOptions,
     PopupHandle,
     assetIcon,
@@ -58,6 +59,12 @@ interface LocationPickerProps {
      * so a resident can see which parcel or zone their pin is in.
      */
     outlineCategory?: string | null;
+    /**
+     * Location-first only: the public layers of the town the spot is in. Its
+     * polygon outlines are drawn from this list (for outlineCategory when one
+     * is set, else all), re-drawn when it changes. Omitted elsewhere.
+     */
+    outlineLayers?: MapLayer[] | null;
     defaultCenter?: { lat: number; lng: number };
     defaultZoom?: number;
     value?: { address: string; lat: number | null; lng: number | null };
@@ -79,6 +86,7 @@ export default function LocationPicker({
     hideOutOfBoundsNotice = false,
     customLayers = [],
     outlineCategory = null,
+    outlineLayers,
     defaultCenter = CONTINENTAL_US_CENTER,
     defaultZoom = 17,
     value,
@@ -95,6 +103,9 @@ export default function LocationPicker({
     const markerRef = useRef<MarkerHandle | null>(null);
     // Public outlines have no popup; the hook still takes the ref.
     const outlinePopupRef = useRef<PopupHandle | null>(null);
+    const assetLayerRef = useRef<MarkerLayer | null>(null);
+    const assetPopupRef = useRef<PopupHandle | null>(null);
+    const drawnAssetKey = useRef<string | null>(null);
     const [mapReady, setMapReady] = useState(false);
     const geocoderRef = useRef<GeocodingProvider | null>(null);
     const autocompleteRef = useRef<AutocompleteHandle | null>(null);
@@ -130,8 +141,10 @@ export default function LocationPicker({
 
     useContextLayerOutlines(
         mapRef, outlinePopupRef, mapReady,
-        outlineCategory ? 'public' : 'off',
+        outlineCategory || outlineLayers ? 'public' : 'off',
         outlineCategory ? [outlineCategory] : null,
+        null,
+        outlineLayers,
     );
 
     // Sync input value with external value ONLY when address changes from parent
@@ -278,6 +291,134 @@ export default function LocationPicker({
         map.panTo(position);
     }, [onChange, reverseGeocode, townshipBoundary, onOutOfBounds]);
 
+    /**
+     * Asset pucks for the custom layers (points only), with the "Select this"
+     * popup. Drawn once at map init; a location-first page also redraws them
+     * when its layers change (see the effect below).
+     */
+    const drawAssetMarkers = (map: MapRenderer, layers: MapLayer[]) => {
+        assetLayerRef.current?.remove();
+        assetLayerRef.current = null;
+        assetPopupRef.current?.remove();
+        assetPopupRef.current = null;
+        drawnAssetKey.current = layers.map(l => l.id).join(',');
+        // Points = visible markers (pucks), Polygons = not rendered here
+        const layerFeaturesRef: Array<{
+            layer: MapLayer;
+            properties: Record<string, any>;
+            geometry: LatLng;
+        }> = [];
+
+        if (layers && layers.length > 0) {
+            const popup = map.createPopup();
+            assetPopupRef.current = popup;
+            const assetMarkers: MarkerOptions[] = [];
+
+            layers.forEach((layer) => {
+                try {
+                    if (!layer.geojson) return;
+
+                    extractFeatures(layer.geojson).forEach((feature) => {
+                        if (feature.geometryType !== 'Point' || !feature.position) return;
+
+                        const props = feature.properties as Record<string, any>;
+                        const position = feature.position;
+
+                        assetMarkers.push({
+                            position,
+                            icon: assetIcon(layer.fill_color, layer.stroke_color),
+                            title: props.name || props.asset_id || layer.name,
+                            onClick: (_e, marker) => {
+                                const assetName = props.name || layer.name;
+                                const assetType = props.asset_type
+                                    ? humanize(String(props.asset_type))
+                                    : layer.layer_type || 'asset';
+
+                                const selectAsset = () => {
+                                    markerRef.current?.setPosition(position);
+                                    map.panTo(position);
+                                    onAssetSelect?.({
+                                        layerName: layer.name,
+                                        properties: props,
+                                        lat: position.lat,
+                                        lng: position.lng,
+                                    });
+                                    reverseGeocode(position.lat, position.lng).then(address => {
+                                        onChange({ address, lat: position.lat, lng: position.lng });
+                                    });
+                                    popup.close();
+                                };
+
+                                // Built as DOM, not markup. Asset names and
+                                // property values come from an uploaded GeoJSON,
+                                // and the buttons are real listeners rather than
+                                // onclick attributes reaching for generated window
+                                // globals -- which leaked one per rendered feature.
+                                popup.setContent(popupRoot('padding: 2px 4px 8px 8px; min-width: 180px; max-width: 260px;', [
+                                    el('div', {
+                                        style: 'display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 4px;',
+                                        children: [
+                                            el('div', {
+                                                style: 'font-size: 14px; font-weight: 700; color: #0f172a; line-height: 1.2; flex: 1;',
+                                                text: String(assetName),
+                                            }),
+                                            el('button', {
+                                                style: 'background: none; border: none; cursor: pointer; padding: 0; color: #94a3b8; font-size: 18px; line-height: 1;',
+                                                text: '\u00D7',
+                                                title: 'Close',
+                                                onClick: () => popup.close(),
+                                            }),
+                                        ],
+                                    }),
+                                    Object.keys(props).filter(k => k !== 'name').length > 0 && el('div', {
+                                        style: 'margin-bottom: 6px; border-top: 1px solid #e2e8f0; padding-top: 4px;',
+                                        children: Object.entries(props)
+                                            .filter(([key]) => key !== 'name')
+                                            .map(([key, val]) => el('div', {
+                                                style: 'display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #e2e8f0;',
+                                                children: [
+                                                    el('span', {
+                                                        style: 'color: #64748b; font-size: 12px;',
+                                                        text: humanize(key),
+                                                    }),
+                                                    el('span', {
+                                                        style: 'font-size: 12px; color: #334155; font-weight: 500; text-align: right;',
+                                                        text: String(val),
+                                                    }),
+                                                ],
+                                            })),
+                                    }),
+                                    el('button', {
+                                        style: 'width: 100%; padding: 6px 10px; background: #8b5cf6; color: white; border: none; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; text-transform: capitalize;',
+                                        text: `\u{1F4CD} Select this ${assetType}`,
+                                        onClick: selectAsset,
+                                    }),
+                                ]));
+                                popup.openAt(marker);
+                            },
+                        });
+
+                        // Store for proximity detection
+                        layerFeaturesRef.push({ layer, properties: props, geometry: position });
+                    });
+                } catch (e) {
+                    console.warn(`Failed to render layer ${layer.name}:`, e);
+                }
+            });
+
+            // Store the features ref for proximity detection
+            (window as any).__mapLayerFeatures = layerFeaturesRef;
+
+            if (assetMarkers.length > 0) {
+                const assetLayer = map.createMarkerLayer({
+                    cluster: { style: clusterStyle },
+                });
+                assetLayer.setMarkers(assetMarkers);
+                assetLayerRef.current = assetLayer;
+            }
+        }
+    };
+
     // Initialize the map
     useEffect(() => {
         // The address box is wired to the backend geocoder before anything
@@ -366,119 +507,7 @@ export default function LocationPicker({
                 }
 
                 // Render custom layers (parks, storm drains, utilities, etc.)
-                // Points = visible markers (pucks), Polygons = not rendered here
-                const layerFeaturesRef: Array<{
-                    layer: MapLayer;
-                    properties: Record<string, any>;
-                    geometry: LatLng;
-                }> = [];
-
-                if (customLayers && customLayers.length > 0) {
-                    const popup = map.createPopup();
-                    const assetMarkers: MarkerOptions[] = [];
-
-                    customLayers.forEach((layer) => {
-                        try {
-                            if (!layer.geojson) return;
-
-                            extractFeatures(layer.geojson).forEach((feature) => {
-                                if (feature.geometryType !== 'Point' || !feature.position) return;
-
-                                const props = feature.properties as Record<string, any>;
-                                const position = feature.position;
-
-                                assetMarkers.push({
-                                    position,
-                                    icon: assetIcon(layer.fill_color, layer.stroke_color),
-                                    title: props.name || props.asset_id || layer.name,
-                                    onClick: (_e, marker) => {
-                                        const assetName = props.name || layer.name;
-                                        const assetType = props.asset_type
-                                            ? humanize(String(props.asset_type))
-                                            : layer.layer_type || 'asset';
-
-                                        const selectAsset = () => {
-                                            markerRef.current?.setPosition(position);
-                                            map.panTo(position);
-                                            onAssetSelect?.({
-                                                layerName: layer.name,
-                                                properties: props,
-                                                lat: position.lat,
-                                                lng: position.lng,
-                                            });
-                                            reverseGeocode(position.lat, position.lng).then(address => {
-                                                onChange({ address, lat: position.lat, lng: position.lng });
-                                            });
-                                            popup.close();
-                                        };
-
-                                        // Built as DOM, not markup. Asset names and
-                                        // property values come from an uploaded GeoJSON,
-                                        // and the buttons are real listeners rather than
-                                        // onclick attributes reaching for generated window
-                                        // globals -- which leaked one per rendered feature.
-                                        popup.setContent(popupRoot('padding: 2px 4px 8px 8px; min-width: 180px; max-width: 260px;', [
-                                            el('div', {
-                                                style: 'display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 4px;',
-                                                children: [
-                                                    el('div', {
-                                                        style: 'font-size: 14px; font-weight: 700; color: #0f172a; line-height: 1.2; flex: 1;',
-                                                        text: String(assetName),
-                                                    }),
-                                                    el('button', {
-                                                        style: 'background: none; border: none; cursor: pointer; padding: 0; color: #94a3b8; font-size: 18px; line-height: 1;',
-                                                        text: '\u00D7',
-                                                        title: 'Close',
-                                                        onClick: () => popup.close(),
-                                                    }),
-                                                ],
-                                            }),
-                                            Object.keys(props).filter(k => k !== 'name').length > 0 && el('div', {
-                                                style: 'margin-bottom: 6px; border-top: 1px solid #e2e8f0; padding-top: 4px;',
-                                                children: Object.entries(props)
-                                                    .filter(([key]) => key !== 'name')
-                                                    .map(([key, val]) => el('div', {
-                                                        style: 'display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #e2e8f0;',
-                                                        children: [
-                                                            el('span', {
-                                                                style: 'color: #64748b; font-size: 12px;',
-                                                                text: humanize(key),
-                                                            }),
-                                                            el('span', {
-                                                                style: 'font-size: 12px; color: #334155; font-weight: 500; text-align: right;',
-                                                                text: String(val),
-                                                            }),
-                                                        ],
-                                                    })),
-                                            }),
-                                            el('button', {
-                                                style: 'width: 100%; padding: 6px 10px; background: #8b5cf6; color: white; border: none; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; text-transform: capitalize;',
-                                                text: `\u{1F4CD} Select this ${assetType}`,
-                                                onClick: selectAsset,
-                                            }),
-                                        ]));
-                                        popup.openAt(marker);
-                                    },
-                                });
-
-                                // Store for proximity detection
-                                layerFeaturesRef.push({ layer, properties: props, geometry: position });
-                            });
-                        } catch (e) {
-                            console.warn(`Failed to render layer ${layer.name}:`, e);
-                        }
-                    });
-
-                    // Store the features ref for proximity detection
-                    (window as any).__mapLayerFeatures = layerFeaturesRef;
-
-                    if (assetMarkers.length > 0) {
-                        const assetLayer = map.createMarkerLayer({
-                            cluster: { style: clusterStyle },
-                        });
-                        assetLayer.setMarkers(assetMarkers);
-                    }
-                }
+                drawAssetMarkers(map, customLayers);
 
                 // Provider-native address autocomplete on the search input. The
                 // map feeds it viewport bias; the geocoder never sees the map.
@@ -548,10 +577,26 @@ export default function LocationPicker({
             autocompleteRef.current?.destroy();
             autocompleteRef.current = null;
             markerRef.current = null;
+            assetLayerRef.current = null;
+            assetPopupRef.current = null;
+            drawnAssetKey.current = null;
             mapRef.current?.destroy();
             mapRef.current = null;
         };
     }, [config.provider, config.apiKey, config.styleId]); // Only re-init when the provider or its credentials change
+
+    // Location-first only (outlineLayers given): the pin's town and category
+    // decide the layers, which can arrive after the map or change with them,
+    // so the pucks are redrawn when the layer set changes. Elsewhere they are
+    // drawn once at init, as before.
+    const assetKey = customLayers.map(l => l.id).join(',');
+    const liveLayers = outlineLayers !== undefined;
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!liveLayers || !mapReady || !map || drawnAssetKey.current === assetKey) return;
+        drawAssetMarkers(map, customLayers);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [liveLayers, mapReady, assetKey]);
 
     // Update marker position when value changes from parent
     useEffect(() => {

@@ -83,6 +83,11 @@ class FakePinpoint:
         # GET /api/regional/partnership/status per host: a dict answered as
         # JSON, or a callable(request) -> Response. Absent: 404.
         self.transfer_status: Dict[str, object] = {}
+        # GET /api/map-layers/ per host (a list, or a callable(request) ->
+        # Response), and GET /api/map-layers/{id}/public-outlines per host
+        # (a callable(request, layer_id) -> Response). Absent: [] / 404.
+        self.map_layers: Dict[str, object] = {}
+        self.outlines: Dict[str, Callable] = {}
 
     def portal_list(self, host):
         if host in self.portal_services:
@@ -132,6 +137,13 @@ class FakePinpoint:
             if sub == "audit-log":
                 return httpx.Response(200, json=fixture("public_audit_log.json"))
             return httpx.Response(200, json=self.details[host][srid])
+        if path == "/api/map-layers/":
+            ml = self.map_layers.get(host, [])
+            return ml(request) if callable(ml) else httpx.Response(200, json=ml)
+        if path.startswith("/api/map-layers/") and path.endswith("/public-outlines"):
+            fn = self.outlines.get(host)
+            lid = int(path.split("/")[3])
+            return fn(request, lid) if fn else httpx.Response(404, json={"detail": "Layer not found"})
         if path == "/api/regional/partnership/status":
             st = self.transfer_status.get(host)
             if callable(st):

@@ -6,7 +6,7 @@ each participating town keeps its own Pinpoint instance, database, categories
 and staff. The hub stores no report contents and no personal information.
 A town on SeeClickFix can take part too: its categories and public requests
 are shown, and the resident finishes on its own SeeClickFix form (see
-"Members on SeeClickFix"). Version 0.6.0 (`app/__init__.py`).
+"Members on SeeClickFix"). Version 0.6.5 (`app/__init__.py`).
 
 ```
 resident ── hub ──┬── Town A's Pinpoint   (Open311 GeoReport v2 + api_key)
@@ -67,7 +67,28 @@ deploy time. `config.example.json` and `example/*.geojson` describe a
    redacted copy that check returned otherwise; with neither, the portal
    resends it (409 `stale_photo_handles`). Never retried.
 6. **Done.** The portal's confirmation, saying who has the report ("*Example County* has your report"). The hub keeps only `service_request_id → member`.
-7. **Track.** `GET /api/open311/v2/public/requests` merges every member's
+7. **Map layers** (`app/layers.py`). Only on the form, once the pin's town
+   and the category are both chosen: the portal asks for that town's layers
+   for that category and draws them as on the town's own portal (asset pucks
+   with "Select this …", polygon outlines at parcel zoom). The list is the
+   town's public `GET /api/map-layers/` (active, "show on resident portal"
+   on, not hidden from the map), filtered like the town's portal: point
+   layers by their categories, table-backed polygon layers by their resident
+   categories, empty = every category. Point layers come inline (Point
+   features only; a layer over 5000 points comes empty); polygon layers come
+   empty and their outlines are fetched per view. Ids are re-numbered
+   `slot × 10,000,000 + town id` (slot = the member's place in the config),
+   so a viewport request finds its town without state. Calls go only to a
+   configured Pinpoint member's `base_url`: 6 s timeout, 4 MB (list) / 1 MB
+   (outlines) caps, 2 min / 1 min cache, no cookies kept or sent, never the
+   browser's headers. A picked asset (`matched_asset`) is kept only when it
+   is in one of the filing town's own resident-visible point layers, within
+   250 m of the spot, and the category collects a location; it is sent as
+   plain fields `matched_asset_layer_id` (the town's id) and
+   `matched_asset_id`. Otherwise it is dropped and the report is filed
+   anyway. The town must read those two fields on `POST requests.json`
+   (older towns ignore them).
+8. **Track.** `GET /api/open311/v2/public/requests` merges every member's
    public list, except members whose partner sharing is off. A request's
    detail, comments (read and post) and history are relayed to the member that
    has it (from that list, the index, or each member's token endpoint).
@@ -81,7 +102,8 @@ The portal's calls (shapes as in `frontend/src/services/api.ts`):
 | GET | `/api/system/settings` | County name; the front-door member's colours, hero, legal texts; `location_first: true`; `modules: {}` |
 | GET | `/api/system/config` | `translation_enabled` |
 | GET | `/api/gis/config` | Front-door member's map config (its boundary = the county outline) + `region_outlines` |
-| GET | `/api/map-layers/` | `[]` |
+| GET | `/api/map-layers/?lat=&lng=&service_code=` | The pin's town's resident-visible layers for that category (see "Map layers"); `[]` without all three, or outside a Pinpoint member town. Layer routes: 120/min per IP |
+| GET | `/api/map-layers/{id}/public-outlines?bbox=&zoom=` | That layer's shapes in the view, geometry only, relayed to its town at zoom ≥ 15 for a view ≤ 0.25° that touches the town |
 | GET | `/api/resolve-location?lat=&lng=` | `{status, key, place, notice}` |
 | GET | `/api/services/?lat=&lng=` | The merged list for the spot, `ServiceDefinition` shape (`[]` without a spot) |
 | POST | `/api/road-check` | Redirect only when no participant can take it |

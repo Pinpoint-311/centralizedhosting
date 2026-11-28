@@ -12,6 +12,9 @@ endpoints it calls on a town, and these routes answer them in the same shapes:
   GeoReport v2 endpoint;
 - the tracker: every sharing town's public list merged, and a request's
   detail, comments and history relayed to the town that has it.
+- map layers: on the form only, the pin's town's resident-visible layers for
+  the chosen category, and their outlines per view (app/layers.py); a picked
+  asset is forwarded only to that town, as its own ids.
 
 A member on another system (SeeClickFix; app/providers.py) is answered from
 that system instead: its categories at the spot, mapped to the same shapes,
@@ -71,8 +74,10 @@ def detail(status: int, message: Union[str, Dict[str, Any]], headers: Optional[d
 
 
 class PortalCreateIn(BaseModel):
-    """The portal's ServiceRequestCreate. Unknown fields (matched_asset,
-    is_public, ...) are ignored rather than refused: they mean nothing here."""
+    """The portal's ServiceRequestCreate. Unknown fields (is_public, ...) are
+    ignored rather than refused: they mean nothing here. matched_asset is
+    read, checked against the filing town's own layers, and never refuses a
+    report: anything odd about it just drops it."""
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     service_code: str = Field(min_length=1, max_length=50)
@@ -87,6 +92,18 @@ class PortalCreateIn(BaseModel):
     preferred_language: Optional[str] = Field("en", max_length=12)
     media_urls: List[str] = Field(default_factory=list, max_length=3)
     custom_fields: Dict[str, Union[str, List[str]]] = Field(default_factory=dict)
+    matched_asset: Optional[Dict[str, Any]] = None
+
+    @field_validator("matched_asset", mode="before")
+    @classmethod
+    def _asset_or_nothing(cls, v):
+        if not isinstance(v, dict):
+            return None
+        try:
+            import json as _j
+            return v if len(_j.dumps(v)) <= 20000 else None
+        except (TypeError, ValueError):
+            return None
 
     @field_validator("email", "first_name", "last_name", "phone", "address", mode="before")
     @classmethod
@@ -327,9 +344,27 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             out["township_boundary"] = hub.area_outline
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
+    # Only on the form: the town the pin resolved to, the layers it attached
+    # to the chosen category (app/layers.py). No spot or category, a
+    # non-member, the outside or a member on another system: none.
     @app.get("/api/map-layers/")
-    async def map_layers():
-        return []
+    async def map_layers(lat: Optional[float] = Query(None, ge=-90, le=90),
+                         lng: Optional[float] = Query(None, ge=-180, le=180),
+                         service_code: Optional[str] = Query(None, min_length=1, max_length=50)):
+        if lat is None or lng is None or not service_code:
+            return []
+        sp = locate(cfg, hub.geo, lat, lng)
+        if sp.status != "member" or not cfg.members[sp.town].is_pinpoint:
+            return []
+        return JSONResponse(await hub.layers.for_member(sp.town, service_code),
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/map-layers/{layer_id}/public-outlines")
+    async def layer_outlines(request: Request, layer_id: int,
+                             bbox: str = Query(..., max_length=100),
+                             zoom: float = Query(..., ge=0, le=25)):
+        code, body = await hub.layers.outlines(layer_id, bbox, zoom, client_ip=client_ip(request))
+        return JSONResponse(body, status_code=code, headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------ where
     async def spot_lists(sp: Spot, lang: str, lat: float, lng: float) -> Tuple[Dict[str, List[dict]], Optional[str]]:
@@ -560,9 +595,11 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         # member does not ask (the report moved to another member) are kept
         # in the description rather than dropped.
         questions: Dict[str, str] = {}
+        collects_location = True
         try:
             for s in await pp.portal_services(target, "en"):
                 if s.get("service_code") == p.service_code:
+                    collects_location = s.get("location_mode") != "hidden"
                     for q in ((s.get("routing_config") or {}).get("custom_questions") or []):
                         if isinstance(q, dict) and q.get("label") and q.get("id") is not None:
                             questions[str(q["label"])] = str(q["id"])
@@ -595,6 +632,14 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
             payload["media_url"] = media
         if attributes:
             payload["attribute"] = attributes
+        # The asset the resident picked on the map: only one of the filing
+        # town's own resident-visible assets, near the spot, sent as the
+        # town's ids in plain GeoReport fields (the town looks it up again).
+        if body.matched_asset and collects_location:
+            asset = await hub.layers.verify_asset(target, body.matched_asset, body.lat, body.long)
+            if asset:
+                payload["matched_asset_layer_id"] = str(asset["layer_id"])
+                payload["matched_asset_id"] = asset["asset_id"]
 
         res = await pp.submit(target, payload)
         m = cfg.members[target]

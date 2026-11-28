@@ -22,6 +22,8 @@ const fake = vi.hoisted(() => {
         getZoom: () => 17,
         on: () => () => { /* off */ },
         addGeoJsonLayer: vi.fn(() => ({ remove: () => { /* gone */ } })),
+        createMarkerLayer: vi.fn(() => ({ setMarkers: vi.fn(() => []), remove: vi.fn(), clear: vi.fn(),
+            addMarker: vi.fn(), setVisible: vi.fn() })),
         destroy: () => { /* gone */ },
     } as Record<string, unknown>, {
         get: (t, key) => (key in t ? t[key as string] : key === 'then' ? undefined : stub),
@@ -78,6 +80,43 @@ describe('report form outlines', () => {
         await new Promise(r => setTimeout(r, 400));
         expect(api.getMapLayers).not.toHaveBeenCalled();
         expect(api.getPublicLayerOutlines).not.toHaveBeenCalled();
+    });
+});
+
+const pointLayer = (id: number) => ({
+    ...polygon(id, []), feature_storage: 'inline', layer_type: 'point',
+    geojson: { type: 'FeatureCollection', features: [
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [-74.005, 40.005] }, properties: { asset_id: `A${id}` } }] },
+});
+const markerLayers = () => (fake.map.createMarkerLayer as any).mock.results.map((r: any) => r.value);
+
+describe('a location-first form (outlineLayers given)', () => {
+    it('draws outlines from the given list, without fetching one', async () => {
+        render(<LocationPicker config={{ provider: 'google', apiKey: 'k' } as any} onChange={() => {}}
+            outlineCategory="potholes" outlineLayers={[polygon(20000001, []), polygon(20000002, ['streetlights'])] as any} />);
+        await waitFor(() => expect(requested()).toEqual([20000001]));
+        expect(api.getMapLayers).not.toHaveBeenCalled();
+    });
+
+    it('redraws the asset pucks when the layers arrive or change', async () => {
+        const props = { config: { provider: 'google', apiKey: 'k' } as any, onChange: () => {}, outlineCategory: 'potholes' };
+        const { rerender } = render(<LocationPicker {...props} customLayers={[]} outlineLayers={[]} />);
+        await new Promise(r => setTimeout(r, 50));
+        expect(markerLayers()).toHaveLength(0);
+        rerender(<LocationPicker {...props} customLayers={[pointLayer(20000005)] as any} outlineLayers={[]} />);
+        await waitFor(() => expect(markerLayers()).toHaveLength(1));
+        rerender(<LocationPicker {...props} customLayers={[pointLayer(30000005)] as any} outlineLayers={[]} />);
+        await waitFor(() => expect(markerLayers()).toHaveLength(2));
+        expect(markerLayers()[0].remove).toHaveBeenCalled();
+    });
+
+    it('a town form (no outlineLayers) draws its pucks once, at map init, as before', async () => {
+        const props = { config: { provider: 'google', apiKey: 'k' } as any, onChange: () => {}, outlineCategory: 'potholes' };
+        const { rerender } = render(<LocationPicker {...props} customLayers={[pointLayer(5)] as any} />);
+        await waitFor(() => expect(markerLayers()).toHaveLength(1));
+        rerender(<LocationPicker {...props} customLayers={[pointLayer(6)] as any} />);
+        await new Promise(r => setTimeout(r, 50));
+        expect(markerLayers()).toHaveLength(1);
     });
 });
 

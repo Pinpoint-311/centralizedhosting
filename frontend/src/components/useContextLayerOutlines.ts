@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { api, ContextLayer } from '../services/api';
+import type { MapLayer } from '../services/api';
 import { GeoJsonLayerHandle, MapRenderer, PopupHandle, el, popupRoot } from '../maps';
 
 /**
@@ -66,9 +67,8 @@ export function layerAppliesToCategories(
     return codes.some(code => categories.includes(code));
 }
 
-/** The resident-visible polygon layers, from the public layer list. */
-async function publicPolygonLayers(): Promise<ContextLayer[]> {
-    const layers = await api.getMapLayers();
+/** The resident-visible polygon layers in a public layer list. */
+function publicPolygons(layers: readonly MapLayer[]): ContextLayer[] {
     return layers
         .filter(l => l.feature_storage === 'table' && l.is_active !== false && l.visible_on_map !== false)
         .map(l => ({
@@ -77,6 +77,10 @@ async function publicPolygonLayers(): Promise<ContextLayer[]> {
             resident_service_codes: l.resident_service_codes ?? [],
             feature_count: null, min_zoom: MIN_ZOOM,
         }));
+}
+
+async function publicPolygonLayers(): Promise<ContextLayer[]> {
+    return publicPolygons(await api.getMapLayers());
 }
 
 export function useContextLayerOutlines(
@@ -92,6 +96,12 @@ export function useContextLayerOutlines(
     categories?: readonly string[] | null,
     /** Features to draw stronger (staff mode): the parcel a report fell in. */
     highlight?: readonly OutlineHighlight[] | null,
+    /**
+     * Public mode: the layer list to draw from instead of fetching it (a
+     * location-first page passes the layers of the town its spot is in, and
+     * a new list when the spot moves to another town). Omitted: fetched.
+     */
+    source?: readonly MapLayer[] | null,
 ) {
     const enabled = mode !== 'off';
     const isPublic = mode === 'public';
@@ -113,6 +123,12 @@ export function useContextLayerOutlines(
 
     useEffect(() => {
         if (!enabled) return;
+        if (isPublic && source) {
+            const rows = publicPolygons(source);
+            setLayers(rows);
+            setVisible(Object.fromEntries(rows.map(l => [l.id, l.visible_on_map !== false])));
+            return;
+        }
         let cancelled = false;
         (isPublic ? publicPolygonLayers() : api.getContextLayers())
             .then(rows => {
@@ -122,7 +138,7 @@ export function useContextLayerOutlines(
             })
             .catch(() => { /* no context layers, or not signed in: draw nothing */ });
         return () => { cancelled = true; };
-    }, [enabled, isPublic]);
+    }, [enabled, isPublic, source]);
 
     const clear = useCallback((id: number) => {
         handles.current[id]?.remove();

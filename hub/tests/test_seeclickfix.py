@@ -493,7 +493,8 @@ def test_health_names_the_provider(fake, scf, tmp_path, web_dir):
                      provider_transport=httpx.MockTransport(scf.handler), web_dir=web_dir)
     with TestClient(app, client=("127.0.0.1", 5555)) as c:
         h = c.get("/health").json()
-    assert h["version"] == "0.6.0"
+    from app import __version__
+    assert h["version"] == __version__
     assert h["members"]["birchfield"]["provider"] == "seeclickfix"
     assert "key_configured" not in h["members"]["birchfield"]
 

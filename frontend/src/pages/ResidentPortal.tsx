@@ -532,9 +532,29 @@ export default function ResidentPortal() {
 
         // Load custom map layers (public endpoint)
         api.getMapLayers().then((layers) => {
-            setMapLayers(layers);
+            // Location-first: the spot's town's layers, loaded below.
+            if (!locationFirstRef.current) setMapLayers(layers);
         }).catch(() => { });
     }, []);
+
+    // Location-first: layers only on the form, once the pin's town and the
+    // category are both known, and only those that town attached to that
+    // category. Refetched when either changes, not per pin move in a town.
+    const spotLayerKey = locationFirst && step === 'form' && selectedService && spot
+        && spotInfo?.status === 'member' ? `${spotInfo.key}|${selectedService.service_code}` : null;
+    useEffect(() => {
+        if (!locationFirst) return;
+        if (!spotLayerKey || !spot || !selectedService) {
+            setMapLayers([]);
+            return;
+        }
+        let cancelled = false;
+        api.getMapLayers({ lat: spot.lat, lng: spot.lng, service_code: selectedService.service_code })
+            .then((layers) => { if (!cancelled) setMapLayers(layers); })
+            .catch(() => { if (!cancelled) setMapLayers([]); });
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [locationFirst, spotLayerKey]);
 
 
 
@@ -1807,6 +1827,7 @@ export default function ResidentPortal() {
                                                                 return codes.length === 0 || codes.includes(selectedService.service_code);
                                                             })}
                                                             outlineCategory={selectedService.service_code}
+                                                            outlineLayers={locationFirst ? mapLayers : undefined}
                                                             value={location}
                                                             onOutOfBounds={() => setIsLocationOutOfBounds(true)}
                                                             onAssetSelect={(asset) => {

@@ -3219,6 +3219,15 @@ async def create_request_open311(request: Request, db: AsyncSession = Depends(ge
         # validation because EmailStr refuses the reserved `.local` domain.
         request_data.email = f"open311-{uuid.uuid4().hex[:8]}@intake.local"
 
+    # An asset a resident picked on a regional front door. GeoReport values are
+    # flat, so it arrives as two plain fields, and it is checked against this
+    # town's own resident-visible layers exactly like a pick on the town portal.
+    picked_layer = _first(fields, "matched_asset_layer_id")
+    picked_asset = _first(fields, "matched_asset_id")
+    if picked_layer and picked_asset and str(picked_layer).strip().isdigit():
+        request_data.matched_asset = await _verified_asset(
+            db, {"layer_id": int(str(picked_layer).strip()), "asset_id": picked_asset})
+
     audit_extra = {"channel": "open311"}
     if key is not None:
         audit_extra.update({"api_key_id": key.id, "api_key_name": key.name, "api_key_prefix": key.key_prefix})

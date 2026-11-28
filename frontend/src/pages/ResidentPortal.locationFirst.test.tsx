@@ -406,6 +406,35 @@ describe('location-first report', () => {
     });
 });
 
+describe('location-first map layers', () => {
+    it('loads the pin town\'s layers for the category only on the form, and again for a new town or category', async () => {
+        const LAYER = { id: 20000005, name: 'Streetlights', feature_storage: 'inline', service_codes: [],
+            geojson: { type: 'FeatureCollection', features: [] } };
+        api.getMapLayers.mockImplementation((async (near?: unknown) => (near ? [LAYER] : [])) as any);
+        const user = userEvent.setup();
+        render(<ResidentPortal />);
+        await pinAt(user, 'hamilton');
+        await screen.findByRole('button', { name: /^Pothole/ });
+        // The town is known, the category is not: nothing yet.
+        expect(api.getMapLayers.mock.calls.filter((c: any[]) => c.length && c[0])).toHaveLength(0);
+
+        await user.click(screen.getByRole('button', { name: /^County park/ }));
+        await screen.findByRole('heading', { level: 1, name: 'County park' });
+        await waitFor(() => expect(api.getMapLayers).toHaveBeenLastCalledWith({ lat: 40.21, lng: -74.68, service_code: 'PARK' }));
+        await waitFor(() => {
+            const form = state.pickerProps.filter((p) => p.outlineCategory).slice(-1)[0];
+            expect(form.outlineLayers).toEqual([LAYER]);
+            expect(form.customLayers).toEqual([LAYER]);
+        });
+        // The home map never gets them.
+        expect(state.pickerProps.filter((p) => !p.outlineCategory).every((p) => p.outlineLayers === undefined)).toBe(true);
+
+        await pinAt(user, 'ewing', 'form');
+        await waitFor(() => expect(api.getMapLayers).toHaveBeenLastCalledWith({ lat: 40.27, lng: -74.8, service_code: 'PARK' }));
+        api.getMapLayers.mockImplementation((async () => []) as any);
+    });
+});
+
 describe('a town portal (mode off)', () => {
     it('loads its one list, shows Staff Login and never looks up a spot', async () => {
         state.settings = { township_name: 'Testville' };
@@ -416,5 +445,8 @@ describe('a town portal (mode off)', () => {
         expect(screen.queryByRole('heading', { name: 'Choose a location' })).toBeNull();
         expect(screen.getByText(/Select a category below to get started/)).toBeTruthy();
         expect(api.resolveLocation).not.toHaveBeenCalled();
+        // Its layers as before: the one unscoped list.
+        expect(api.getMapLayers).toHaveBeenCalledWith();
+        expect(api.getMapLayers.mock.calls.every((c: any[]) => c.length === 0 || c[0] === undefined)).toBe(true);
     });
 });

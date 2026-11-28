@@ -677,3 +677,40 @@ def test_the_staff_reads_moved_off_the_spec_paths():
     from app.core.route_access import route_access
     staff = [r for r in open311.router.routes if getattr(r, "path", "").startswith("/staff/")]
     assert staff and all(route_access(r) == "staff" for r in staff)
+
+
+# --------------------------------------------------------------------------
+# An asset picked on a regional front door (two flat fields)
+# --------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_a_front_door_asset_pick_is_checked_against_the_towns_layers(db_factory, intake, monkeypatch):
+    seen = []
+
+    async def fake_verified(db, claimed):
+        seen.append(claimed)
+        return {"layer_name": "Streetlights", "layer_id": claimed["layer_id"], "asset_id": claimed["asset_id"]}
+
+    monkeypatch.setattr(open311, "_verified_asset", fake_verified)
+    key, _ = await _issue_key(db_factory)
+    async with _client(_app(db_factory)) as c:
+        r = await c.post(f"{BASE}/requests.json", data={
+            **GOOD_FORM, "api_key": key, "matched_asset_layer_id": "7", "matched_asset_id": "SL-12"})
+    assert r.status_code == 201, r.text
+    assert seen == [{"layer_id": 7, "asset_id": "SL-12"}]
+    assert intake[0]["data"].matched_asset["asset_id"] == "SL-12"
+
+
+@pytest.mark.asyncio
+async def test_no_or_malformed_asset_fields_record_no_asset(db_factory, intake, monkeypatch):
+    async def must_not_run(db, claimed):  # pragma: no cover - asserting it is not called
+        raise AssertionError("asset lookup should not run")
+
+    monkeypatch.setattr(open311, "_verified_asset", must_not_run)
+    key, _ = await _issue_key(db_factory)
+    async with _client(_app(db_factory)) as c:
+        r1 = await c.post(f"{BASE}/requests.json", data={**GOOD_FORM, "api_key": key})
+        r2 = await c.post(f"{BASE}/requests.json", data={
+            **GOOD_FORM, "api_key": key, "matched_asset_layer_id": "seven", "matched_asset_id": "SL-12"})
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert all(call["data"].matched_asset is None for call in intake)

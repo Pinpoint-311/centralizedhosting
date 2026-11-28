@@ -1598,8 +1598,16 @@ class ApiClient {
 
     // ========== Map Layers ==========
 
-    async getMapLayers(): Promise<MapLayer[]> {
-        return this.request('/map-layers/');
+    /**
+     * The resident-visible layers. `near`: a location-first front door's spot
+     * and chosen category, so it answers with the layers the town that spot
+     * is in attached to that category. Towns are never sent it.
+     */
+    async getMapLayers(near?: { lat: number; lng: number; service_code: string }): Promise<MapLayer[]> {
+        const q = near
+            ? `?lat=${near.lat.toFixed(6)}&lng=${near.lng.toFixed(6)}&service_code=${encodeURIComponent(near.service_code)}`
+            : '';
+        return this.request(`/map-layers/${q}`);
     }
 
     async getAllMapLayers(): Promise<MapLayer[]> {

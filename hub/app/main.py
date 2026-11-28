@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from .config import HubConfig, load_config, read_api_keys
 from .geo import GeoIndex
 from .geocode import GeocodeError, Geocoder
+from .layers import MemberLayers
 from .logs import setup_logging
 from .media import MediaError, validate_photos
 from . import __version__
@@ -280,6 +281,8 @@ class Hub:
             cfg.geodata.municipalities_path, cfg.geodata.municipality_name_property,
             cfg.geodata.roads_path, cfg.geodata.road_owner_property, cfg.geodata.road_name_property)
         self.pinpoint = Pinpoint(cfg, keys, transport=transport)
+        # The resolved town's resident-visible map layers (app/layers.py).
+        self.layers = MemberLayers(cfg, self.geo, transport=transport)
         # Members on other systems (SeeClickFix): one client per provider in use.
         self.providers = build_providers(cfg, self.geo, transport=provider_transport)
         frames = sorted({o for prov in self.providers.values() for o in prov.frame_origins})
@@ -392,6 +395,7 @@ class Hub:
 
     async def aclose(self):
         await self.pinpoint.aclose()
+        await self.layers.aclose()
         for prov in self.providers.values():
             await prov.aclose()
         await self.geocoder.aclose()
