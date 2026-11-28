@@ -579,33 +579,32 @@ export default function RegionalMembers() {
                     style={{ background: `linear-gradient(90deg, transparent, ${colorOf(m)}aa, transparent)` }}
                     aria-hidden="true"
                 />
-                <div className="flex items-start gap-3.5 min-w-0">
+                <div className="flex items-start gap-4 min-w-0">
                     <MemberMark member={m} size="lg" />
                     <div className="min-w-0 flex-1">
                         <h3 className="font-bold text-white text-lg leading-snug tracking-tight break-words">{m.display_name}</h3>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-                            <span className="max-w-full text-[11px] font-mono font-semibold text-white/55 bg-white/10 border border-white/15 px-2.5 py-0.5 rounded-full tracking-wider break-all">{m.slug}</span>
-                            {m.hosting?.hostname && (
-                                <span className="inline-flex items-center gap-1 min-w-0 text-xs font-mono text-white/50">
-                                    <Globe className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                    <span className="break-all">{m.hosting.hostname}</span>
-                                </span>
+                        <div className="mt-1 flex items-center gap-2 min-w-0">
+                            <span className="shrink-0 text-[11px] font-mono font-medium text-white/50 bg-white/[0.06] border border-white/10 px-2 py-px rounded-md">{m.slug}</span>
+                        </div>
+                        {m.hosting?.hostname && (
+                            <p className="mt-1.5 flex items-center gap-1.5 min-w-0 text-xs font-mono text-white/45" title={m.hosting.hostname}>
+                                <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span className="truncate">{m.hosting.hostname}</span>
+                            </p>
+                        )}
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                            <Chip tone="neutral">{systemLabel(m)}</Chip>
+                            {m.hosting && <HostingChip state={m.hosting.state} />}
+                            {openOp?.status === 'pending_approval' && <RequestStatusChip status={openOp.status} />}
+                            {m.is_host_agency && <Chip tone="info">Host</Chip>}
+                            {pinpoint && (
+                                m.has_api_key
+                                    ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
+                                    : <Chip tone="warning" icon={KeyRound}>No key</Chip>
                             )}
+                            {pinpoint && m.has_link_token && <Chip tone="info" icon={Link2}>Link token</Chip>}
                         </div>
                     </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 mt-4">
-                    <Chip tone="neutral">{systemLabel(m)}</Chip>
-                    {m.hosting && <HostingChip state={m.hosting.state} />}
-                    {openOp?.status === 'pending_approval' && <RequestStatusChip status={openOp.status} />}
-                    {m.is_host_agency && <Chip tone="info">Host</Chip>}
-                    {pinpoint && (
-                        m.has_api_key
-                            ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
-                            : <Chip tone="warning" icon={KeyRound}>No key</Chip>
-                    )}
-                    {pinpoint && m.has_link_token && <Chip tone="info" icon={Link2}>Link token</Chip>}
                 </div>
 
                 {checks[m.id] && (
@@ -668,18 +667,10 @@ export default function RegionalMembers() {
                     <MemberMark member={m} size="sm" />
                     <div className="min-w-0 flex-1">
                         <h3 className="font-semibold text-white leading-snug break-words">{m.display_name}</h3>
-                        <p className="text-xs text-white/45 font-mono break-all">{m.slug}</p>
+                        <p className="mt-0.5 text-xs text-white/45 font-mono truncate" title={m.slug}>{m.slug}</p>
                         {m.hosting?.hostname && (
-                            <p className="text-xs text-white/45 font-mono break-all">{m.hosting.hostname}</p>
+                            <p className="text-xs text-white/45 font-mono truncate" title={m.hosting.hostname}>{m.hosting.hostname}</p>
                         )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                        <button type="button" onClick={() => openEdit(m)} className={ROW_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
-                            <Pencil className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                        <button type="button" onClick={() => remove(m)} className={ROW_DANGER_BUTTON} aria-label={`Delete ${m.display_name}`} title="Delete">
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
                     </div>
                 </div>
 
@@ -688,13 +679,13 @@ export default function RegionalMembers() {
                         {m.phone && (
                             <p className="flex items-center gap-1.5 min-w-0">
                                 <Phone className="w-3.5 h-3.5 shrink-0 text-white/40" aria-hidden="true" />
-                                <span className="break-all">{m.phone}</span>
+                                <span className="truncate">{m.phone}</span>
                             </p>
                         )}
                         {m.website && (
-                            <p className="flex items-center gap-1.5 min-w-0">
+                            <p className="flex items-center gap-1.5 min-w-0" title={m.website}>
                                 <Globe className="w-3.5 h-3.5 shrink-0 text-white/40" aria-hidden="true" />
-                                <span className="break-all">{m.website}</span>
+                                <span className="truncate">{m.website}</span>
                             </p>
                         )}
                     </div>
@@ -709,11 +700,18 @@ export default function RegionalMembers() {
                 {steps(m, openOp)}
                 {archive(m)}
 
-                {hasLifecycle(m) && (
-                    <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
-                        {lifecycleButtons(m, openOp)}
+                <div className="flex-1" />
+                <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
+                    {hasLifecycle(m) && lifecycleButtons(m, openOp)}
+                    <div className="ml-auto flex items-center gap-1">
+                        <button type="button" onClick={() => openEdit(m)} className={ROW_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button type="button" onClick={() => remove(m)} className={ROW_DANGER_BUTTON} aria-label={`Delete ${m.display_name}`} title="Delete">
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
                     </div>
-                )}
+                </div>
             </li>
         );
     };
