@@ -64,6 +64,42 @@ export function Empty({ label }: { label: string }) {
 export const ROW_ICON_BUTTON = 'p-2 rounded-lg bg-white/[0.04] hover:bg-white/10 text-white/60 hover:text-white transition-colors';
 export const ROW_DANGER_BUTTON = 'p-2 rounded-lg bg-white/[0.04] hover:bg-red-500/20 text-white/60 hover:text-red-400 transition-colors';
 
+/** The icon buttons in a card footer (as on the Service Categories cards). */
+export const CARD_ICON_BUTTON = 'p-2.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 text-white/60 hover:text-white transition-all';
+export const CARD_DANGER_BUTTON = 'p-2.5 rounded-2xl bg-white/5 hover:bg-red-500/20 border border-white/10 hover:border-red-500/30 text-white/60 hover:text-red-300 transition-all';
+
+/** Full class strings per tone, so Tailwind sees each one. */
+const STAT_TONES = {
+    blue: { tile: 'from-blue-500/10 to-blue-600/5 border-blue-500/20', icon: 'bg-blue-500/20 text-blue-400', label: 'text-blue-300/70' },
+    violet: { tile: 'from-violet-500/10 to-violet-600/5 border-violet-500/20', icon: 'bg-violet-500/20 text-violet-400', label: 'text-violet-300/70' },
+    emerald: { tile: 'from-emerald-500/10 to-emerald-600/5 border-emerald-500/20', icon: 'bg-emerald-500/20 text-emerald-400', label: 'text-emerald-300/70' },
+    amber: { tile: 'from-amber-500/10 to-amber-600/5 border-amber-500/20', icon: 'bg-amber-500/20 text-amber-400', label: 'text-amber-300/70' },
+} as const;
+export type StatTone = keyof typeof STAT_TONES;
+
+/** A count tile, the same as the ones atop Service Categories and Departments. */
+export function StatTile({ icon: Icon, value, label, tone }: {
+    icon: React.ComponentType<{ className?: string }>;
+    value: number;
+    label: string;
+    tone: StatTone;
+}) {
+    const t = STAT_TONES[tone];
+    return (
+        <div className={`p-4 rounded-2xl bg-gradient-to-br border backdrop-blur-sm shadow-xl ${t.tile}`}>
+            <div className="flex items-center gap-3.5">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${t.icon}`} aria-hidden="true">
+                    <Icon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                    <p className="text-2xl font-bold text-white">{value}</p>
+                    <p className={`text-xs ${t.label}`}>{label}</p>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export function errorText(err: unknown, fallback: string): string {
     return err instanceof Error && err.message ? err.message : fallback;
 }

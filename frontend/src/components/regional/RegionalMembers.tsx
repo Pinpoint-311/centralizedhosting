@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Plus, Pencil, Trash2, Activity, KeyRound, Link2, Copy, Check, Building2, Pause, Play, Archive, RotateCcw } from 'lucide-react';
+import {
+    Plus, Pencil, Trash2, Activity, KeyRound, Link2, Copy, Check, Building2, Pause, Play, Archive, RotateCcw,
+    Landmark, Globe, Phone, MapPin, ExternalLink, Server, CircleDashed,
+} from 'lucide-react';
 
 import { api } from '../../services/api';
 import type {
@@ -10,7 +13,7 @@ import { Button, Modal, Input, Select, Textarea, Chip, Checkbox } from '../ui';
 import { useDialog } from '../DialogProvider';
 import { ImageUploadField } from '../BrandingSettings';
 import {
-    TabHeader, Panel, ErrorNote, Loading, Empty, ROW_ICON_BUTTON, ROW_DANGER_BUTTON,
+    TabHeader, Panel, ErrorNote, Loading, Empty, StatTile, ROW_ICON_BUTTON, ROW_DANGER_BUTTON, CARD_ICON_BUTTON, CARD_DANGER_BUTTON,
     errorText, listToText, textToList, describeOperation, IN_PROGRESS, OPEN,
 } from './shared';
 import { RequestStatusChip, StepList } from '../UpgradeSteps';
@@ -29,7 +32,6 @@ const KINDS: { kind: RegionalMemberKind; group: string; label: string }[] = [
     { kind: 'non_member', group: 'Non-participating', label: 'Non-participating' },
     { kind: 'agency', group: 'Other agencies', label: 'Agency' },
 ];
-const kindLabel = (k: RegionalMemberKind) => KINDS.find(x => x.kind === k)?.label ?? k;
 
 /** The system a member runs: Pinpoint ('') or another provider. */
 type SystemChoice = '' | RegionalSystemProvider;
@@ -46,6 +48,30 @@ const linesToList = (text: string) => text.split('\n').map(s => s.trim()).filter
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const DEFAULT_COLOR = '#6366f1';
+const colorOf = (m: RegionalMember) => (COLOR.test(m.color) ? m.color : DEFAULT_COLOR);
+
+/** The coloured tile on a card: the seal when there is one, else an icon in the member's colour. */
+function MemberMark({ member: m, size }: { member: RegionalMember; size: 'lg' | 'sm' }) {
+    const color = colorOf(m);
+    const box = size === 'lg' ? 'w-12 h-12 rounded-2xl' : 'w-10 h-10 rounded-xl';
+    const Icon = m.kind === 'agency' ? Building2 : Landmark;
+    if (m.seal_url) {
+        return (
+            <span className={`${box} shrink-0 overflow-hidden bg-white border-2 flex items-center justify-center`} style={{ borderColor: color }} aria-hidden="true">
+                <img src={m.seal_url} alt="" className="w-full h-full object-contain p-1" />
+            </span>
+        );
+    }
+    return (
+        <span
+            className={`${box} shrink-0 border shadow-inner flex items-center justify-center text-white`}
+            style={{ backgroundColor: `${color}40`, borderColor: `${color}99` }}
+            aria-hidden="true"
+        >
+            <Icon className={size === 'lg' ? 'w-6 h-6' : 'w-5 h-5'} />
+        </span>
+    );
+}
 
 interface Form {
     kind: RegionalMemberKind;
@@ -446,6 +472,252 @@ export default function RegionalMembers() {
 
     const sorted = [...members].sort((a, b) => (a.sort_order - b.sort_order) || a.display_name.localeCompare(b.display_name));
 
+    const memberKind = members.filter(m => m.kind === 'member');
+    const stats = {
+        pinpoint: memberKind.filter(m => !m.system).length,
+        external: memberKind.filter(m => !!m.system).length,
+        hosted: members.filter(m => m.hosting && m.hosting.state !== 'decommissioned').length,
+        outside: members.filter(m => m.kind === 'non_member').length,
+    };
+
+    const hasLifecycle = (m: RegionalMember) => ['active', 'failed', 'suspended'].includes(m.hosting?.state ?? '');
+
+    /** Suspend / Retry / Resume / Decommission, where the hosting state allows. */
+    const lifecycleButtons = (m: RegionalMember, openOp: RegionalOperation | undefined) => {
+        const disabled = !!openOp || lifecycleBusy !== null;
+        return (
+            <>
+                {m.hosting?.state === 'active' && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Pause className="w-4 h-4" />}
+                        onClick={() => lifecycle(m, 'suspend')}
+                        isLoading={lifecycleBusy === m.id}
+                        disabled={disabled}
+                        aria-label={`Suspend ${m.display_name}`}
+                        className="rounded-2xl"
+                    >
+                        Suspend
+                    </Button>
+                )}
+                {m.hosting?.state === 'failed' && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<RotateCcw className="w-4 h-4" />}
+                        onClick={() => lifecycle(m, 'provision')}
+                        isLoading={lifecycleBusy === m.id}
+                        disabled={disabled}
+                        aria-label={`Retry setup of ${m.display_name}`}
+                        className="rounded-2xl"
+                    >
+                        Retry
+                    </Button>
+                )}
+                {m.hosting?.state === 'suspended' && (
+                    <>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<Play className="w-4 h-4" />}
+                            onClick={() => lifecycle(m, 'resume')}
+                            isLoading={lifecycleBusy === m.id}
+                            disabled={disabled}
+                            aria-label={`Resume ${m.display_name}`}
+                            className="rounded-2xl"
+                        >
+                            Resume
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<Archive className="w-4 h-4" />}
+                            onClick={() => setDecommissioning(m)}
+                            disabled={disabled}
+                            aria-label={`Decommission ${m.display_name}`}
+                            className="rounded-2xl"
+                        >
+                            Decommission
+                        </Button>
+                    </>
+                )}
+            </>
+        );
+    };
+
+    const steps = (m: RegionalMember, openOp: RegionalOperation | undefined) => openOp && IN_PROGRESS.includes(openOp.status) && (
+        <div className="mt-4 rounded-2xl bg-black/20 border border-white/10 p-3">
+            <StepList
+                steps={openOp.steps}
+                live
+                label={`Steps: ${describeOperation(openOp.kind, m.display_name, openOp.tag)}`}
+            />
+        </div>
+    );
+
+    const archive = (m: RegionalMember) => {
+        const note = archiveNote(m);
+        return note && (
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-white/50">
+                <Archive className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{note}</span>
+            </p>
+        );
+    };
+
+    const memberCard = (m: RegionalMember) => {
+        const openOp = openOpFor(m);
+        const pinpoint = !isExternal(m);
+        return (
+            <li
+                key={m.id}
+                className="surface-card relative flex flex-col min-w-0 p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-indigo-950/30 border border-white/15 backdrop-blur-2xl shadow-[0_10px_30px_rgba(0,0,0,0.3)] hover:border-white/25 transition-colors duration-300"
+            >
+                <span
+                    className="absolute inset-x-0 top-0 h-1 rounded-t-3xl"
+                    style={{ background: `linear-gradient(90deg, transparent, ${colorOf(m)}aa, transparent)` }}
+                    aria-hidden="true"
+                />
+                <div className="flex items-start gap-3.5 min-w-0">
+                    <MemberMark member={m} size="lg" />
+                    <div className="min-w-0 flex-1">
+                        <h3 className="font-bold text-white text-lg leading-snug tracking-tight break-words">{m.display_name}</h3>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                            <span className="max-w-full text-[11px] font-mono font-semibold text-white/55 bg-white/10 border border-white/15 px-2.5 py-0.5 rounded-full tracking-wider break-all">{m.slug}</span>
+                            {m.hosting?.hostname && (
+                                <span className="inline-flex items-center gap-1 min-w-0 text-xs font-mono text-white/50">
+                                    <Globe className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    <span className="break-all">{m.hosting.hostname}</span>
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 mt-4">
+                    <Chip tone="neutral">{systemLabel(m)}</Chip>
+                    {m.hosting && <HostingChip state={m.hosting.state} />}
+                    {openOp?.status === 'pending_approval' && <RequestStatusChip status={openOp.status} />}
+                    {m.is_host_agency && <Chip tone="info">Host</Chip>}
+                    {pinpoint && (
+                        m.has_api_key
+                            ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
+                            : <Chip tone="warning" icon={KeyRound}>No key</Chip>
+                    )}
+                    {pinpoint && m.has_link_token && <Chip tone="info" icon={Link2}>Link token</Chip>}
+                </div>
+
+                {checks[m.id] && (
+                    <div className="mt-4 rounded-2xl bg-black/20 border border-white/10 p-3">
+                        <CheckResult result={checks[m.id]} />
+                    </div>
+                )}
+                {steps(m, openOp)}
+                {archive(m)}
+
+                <div className="flex-1" />
+                <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center gap-2">
+                    {pinpoint && (
+                        <Button
+                            size="sm"
+                            leftIcon={<Activity className="w-4 h-4" />}
+                            onClick={() => check(m)}
+                            isLoading={checking === m.id}
+                            aria-label={`Check ${m.display_name}`}
+                            className="rounded-2xl px-4"
+                        >
+                            Check
+                        </Button>
+                    )}
+                    {pinpoint && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<Link2 className="w-4 h-4" />}
+                            onClick={() => openLink(m)}
+                            aria-label={`Link token for ${m.display_name}`}
+                            className="rounded-2xl"
+                        >
+                            Link token
+                        </Button>
+                    )}
+                    {lifecycleButtons(m, openOp)}
+                    <div className="ml-auto flex items-center gap-2">
+                        <button type="button" onClick={() => openEdit(m)} className={CARD_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button type="button" onClick={() => remove(m)} className={CARD_DANGER_BUTTON} aria-label={`Delete ${m.display_name}`} title="Delete">
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+            </li>
+        );
+    };
+
+    const compactCard = (m: RegionalMember) => {
+        const openOp = openOpFor(m);
+        const chips = !!m.hosting || openOp?.status === 'pending_approval';
+        return (
+            <li
+                key={m.id}
+                className="surface-card relative flex flex-col min-w-0 p-4 rounded-2xl bg-gradient-to-br from-white/[0.06] to-white/[0.02] border border-white/10 backdrop-blur-xl shadow-lg hover:border-white/20 transition-colors duration-300"
+            >
+                <div className="flex items-start gap-3 min-w-0">
+                    <MemberMark member={m} size="sm" />
+                    <div className="min-w-0 flex-1">
+                        <h3 className="font-semibold text-white leading-snug break-words">{m.display_name}</h3>
+                        <p className="text-xs text-white/45 font-mono break-all">{m.slug}</p>
+                        {m.hosting?.hostname && (
+                            <p className="text-xs text-white/45 font-mono break-all">{m.hosting.hostname}</p>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => openEdit(m)} className={ROW_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button type="button" onClick={() => remove(m)} className={ROW_DANGER_BUTTON} aria-label={`Delete ${m.display_name}`} title="Delete">
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+
+                {(m.phone || m.website) && (
+                    <div className="mt-3 space-y-1 text-xs text-white/60 min-w-0">
+                        {m.phone && (
+                            <p className="flex items-center gap-1.5 min-w-0">
+                                <Phone className="w-3.5 h-3.5 shrink-0 text-white/40" aria-hidden="true" />
+                                <span className="break-all">{m.phone}</span>
+                            </p>
+                        )}
+                        {m.website && (
+                            <p className="flex items-center gap-1.5 min-w-0">
+                                <Globe className="w-3.5 h-3.5 shrink-0 text-white/40" aria-hidden="true" />
+                                <span className="break-all">{m.website}</span>
+                            </p>
+                        )}
+                    </div>
+                )}
+
+                {chips && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                        {m.hosting && <HostingChip state={m.hosting.state} />}
+                        {openOp?.status === 'pending_approval' && <RequestStatusChip status={openOp.status} />}
+                    </div>
+                )}
+                {steps(m, openOp)}
+                {archive(m)}
+
+                {hasLifecycle(m) && (
+                    <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
+                        {lifecycleButtons(m, openOp)}
+                    </div>
+                )}
+            </li>
+        );
+    };
+
     return (
         <div className="space-y-6">
             <TabHeader
@@ -479,154 +751,45 @@ export default function RegionalMembers() {
             {loading ? (
                 <Panel><Loading label="Loading members…" /></Panel>
             ) : (
-                KINDS.map(({ kind, group }) => {
-                    const rows = sorted.filter(m => m.kind === kind);
-                    const headingId = `${groupId}-${kind}`;
-                    return (
-                        <Panel key={kind} title={group} labelledBy={headingId}>
-                            {rows.length === 0 ? (
-                                <Empty label="None yet." />
-                            ) : (
-                                <ul className="divide-y divide-white/5" aria-labelledby={headingId}>
-                                    {rows.map(m => { const openOp = openOpFor(m); const archived = archiveNote(m); return (
-                                        <li key={m.id} className="px-4 md:px-6 py-4 hover:bg-white/[0.03] transition-all duration-200">
-                                            <div className="flex flex-col md:flex-row md:items-center gap-3">
-                                                <div className="flex items-center gap-3 min-w-0 md:min-w-[11rem] flex-1">
-                                                    <span
-                                                        className="w-4 h-4 shrink-0 rounded-full ring-1 ring-white/20"
-                                                        style={{ backgroundColor: COLOR.test(m.color) ? m.color : DEFAULT_COLOR }}
-                                                        aria-hidden="true"
-                                                    />
-                                                    <div className="min-w-0">
-                                                        <p className="font-semibold text-white truncate">{m.display_name}</p>
-                                                        <p className="text-xs text-white/40 font-mono truncate">{m.slug}</p>
-                                                        {m.hosting?.hostname && (
-                                                            <p className="text-xs text-white/40 font-mono truncate">{m.hosting.hostname}</p>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                                    <Chip tone="accent">{kindLabel(m.kind)}</Chip>
-                                                    {m.kind === 'member' && (
-                                                        <Chip tone="neutral">{systemLabel(m)}</Chip>
-                                                    )}
-                                                    {m.hosting && <HostingChip state={m.hosting.state} />}
-                                                    {openOp?.status === 'pending_approval' && <RequestStatusChip status={openOp.status} />}
-                                                    {m.is_host_agency && <Chip tone="info">Host</Chip>}
-                                                    {m.kind === 'member' && !isExternal(m) && (
-                                                        m.has_api_key
-                                                            ? <Chip tone="success" icon={KeyRound}>Key stored</Chip>
-                                                            : <Chip tone="warning" icon={KeyRound}>No key</Chip>
-                                                    )}
-                                                    {m.kind === 'member' && !isExternal(m) && m.has_link_token && (
-                                                        <Chip tone="info" icon={Link2}>Link token</Chip>
-                                                    )}
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-1 shrink-0">
-                                                    {m.hosting?.state === 'active' && (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            leftIcon={<Pause className="w-4 h-4" />}
-                                                            onClick={() => lifecycle(m, 'suspend')}
-                                                            isLoading={lifecycleBusy === m.id}
-                                                            disabled={!!openOp || lifecycleBusy !== null}
-                                                            aria-label={`Suspend ${m.display_name}`}
-                                                        >
-                                                            Suspend
-                                                        </Button>
-                                                    )}
-                                                    {m.hosting?.state === 'failed' && (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            leftIcon={<RotateCcw className="w-4 h-4" />}
-                                                            onClick={() => lifecycle(m, 'provision')}
-                                                            isLoading={lifecycleBusy === m.id}
-                                                            disabled={!!openOp || lifecycleBusy !== null}
-                                                            aria-label={`Retry setup of ${m.display_name}`}
-                                                        >
-                                                            Retry
-                                                        </Button>
-                                                    )}
-                                                    {m.hosting?.state === 'suspended' && (
-                                                        <>
-                                                            <Button
-                                                                variant="secondary"
-                                                                size="sm"
-                                                                leftIcon={<Play className="w-4 h-4" />}
-                                                                onClick={() => lifecycle(m, 'resume')}
-                                                                isLoading={lifecycleBusy === m.id}
-                                                                disabled={!!openOp || lifecycleBusy !== null}
-                                                                aria-label={`Resume ${m.display_name}`}
-                                                            >
-                                                                Resume
-                                                            </Button>
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                leftIcon={<Archive className="w-4 h-4" />}
-                                                                onClick={() => setDecommissioning(m)}
-                                                                disabled={!!openOp || lifecycleBusy !== null}
-                                                                aria-label={`Decommission ${m.display_name}`}
-                                                            >
-                                                                Decommission
-                                                            </Button>
-                                                        </>
-                                                    )}
-                                                    {m.kind === 'member' && !isExternal(m) && (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            leftIcon={<Activity className="w-4 h-4" />}
-                                                            onClick={() => check(m)}
-                                                            isLoading={checking === m.id}
-                                                            aria-label={`Check ${m.display_name}`}
-                                                        >
-                                                            Check
-                                                        </Button>
-                                                    )}
-                                                    {m.kind === 'member' && !isExternal(m) && (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            leftIcon={<Link2 className="w-4 h-4" />}
-                                                            onClick={() => openLink(m)}
-                                                            aria-label={`Link token for ${m.display_name}`}
-                                                        >
-                                                            Link token
-                                                        </Button>
-                                                    )}
-                                                    <button type="button" onClick={() => openEdit(m)} className={ROW_ICON_BUTTON} aria-label={`Edit ${m.display_name}`} title="Edit">
-                                                        <Pencil className="w-4 h-4" aria-hidden="true" />
-                                                    </button>
-                                                    <button type="button" onClick={() => remove(m)} className={ROW_DANGER_BUTTON} aria-label={`Delete ${m.display_name}`} title="Delete">
-                                                        <Trash2 className="w-4 h-4" aria-hidden="true" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                            {checks[m.id] && (
-                                                <div className="mt-3 md:pl-7">
-                                                    <CheckResult result={checks[m.id]} />
-                                                </div>
-                                            )}
-                                            {openOp && IN_PROGRESS.includes(openOp.status) && (
-                                                <div className="mt-3 md:pl-7">
-                                                    <StepList
-                                                        steps={openOp.steps}
-                                                        live
-                                                        label={`Steps: ${describeOperation(openOp.kind, m.display_name, openOp.tag)}`}
-                                                    />
-                                                </div>
-                                            )}
-                                            {archived && <p className="mt-2 md:pl-7 text-xs text-white/50">{archived}</p>}
-                                        </li>
-                                    ); })}
-                                </ul>
-                            )}
-                        </Panel>
-                    );
-                })
+                <>
+                    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+                        <StatTile icon={MapPin} value={stats.pinpoint} label="On Pinpoint" tone="blue" />
+                        <StatTile icon={ExternalLink} value={stats.external} label="On SeeClickFix" tone="violet" />
+                        <StatTile icon={Server} value={stats.hosted} label="Hosted here" tone="emerald" />
+                        <StatTile icon={CircleDashed} value={stats.outside} label="Not participating" tone="amber" />
+                    </div>
+
+                    {KINDS.map(({ kind, group }) => {
+                        const rows = sorted.filter(m => m.kind === kind);
+                        const headingId = `${groupId}-${kind}`;
+                        const isMember = kind === 'member';
+                        return (
+                            <section key={kind} aria-labelledby={headingId} className="space-y-3">
+                                <div className="flex items-center gap-3">
+                                    <h2 id={headingId} className="text-xs font-semibold text-white/50 uppercase tracking-wider">{group}</h2>
+                                    <span className="text-[11px] font-mono font-semibold text-white/50 bg-white/10 border border-white/15 px-2 py-0.5 rounded-full">
+                                        {rows.length}
+                                    </span>
+                                    <span className="flex-1 h-px bg-gradient-to-r from-white/15 to-transparent" aria-hidden="true" />
+                                </div>
+                                {rows.length === 0 ? (
+                                    <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02]">
+                                        <Empty label="None yet." />
+                                    </div>
+                                ) : (
+                                    <ul
+                                        className={isMember
+                                            ? 'grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5'
+                                            : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4'}
+                                        aria-labelledby={headingId}
+                                    >
+                                        {rows.map(m => (isMember ? memberCard(m) : compactCard(m)))}
+                                    </ul>
+                                )}
+                            </section>
+                        );
+                    })}
+                </>
             )}
 
             <NewTownModal

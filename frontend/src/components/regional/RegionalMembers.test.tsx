@@ -66,6 +66,30 @@ describe('RegionalMembers', () => {
         expect(result.textContent).toContain('1.2.3');
         expect(result.textContent).toContain('Key invalid');
         expect(result.textContent).toContain('Sharing off');
+        // The result sits in that member's own card.
+        expect(within(screen.getByText('Alpha', { exact: true }).closest('li') as HTMLElement).getByRole('status', { name: 'Check result' })).toBe(result);
+    });
+
+    it('sums up members in tiles and shows contact details on the lighter cards', async () => {
+        const external = { ...alpha, id: 4, slug: 'delta', display_name: 'Delta', has_api_key: false,
+            system: { provider: 'seeclickfix' as const, portal_url: 'https://seeclickfix.com/web_portal/abcdef', organizations: ['Delta'] } };
+        const hostedTown = { ...alpha, id: 6, slug: 'epsilon', display_name: 'Epsilon', hosting: { state: 'active', hostname: 'epsilon.example.org' } };
+        api.getRegionalMembers.mockResolvedValue([
+            alpha, external, hostedTown,
+            { ...beta, phone: '555-0101', website: 'https://beta.example.org' }, gamma,
+        ]);
+        render(<RegionalMembers />);
+        await screen.findByRole('region', { name: 'Members' });
+        const tile = (label: string) => screen.getByText(label, { exact: true }).previousElementSibling?.textContent;
+        expect(tile('On Pinpoint')).toBe('2');
+        expect(tile('On SeeClickFix')).toBe('1');
+        expect(tile('Hosted here')).toBe('1');
+        expect(tile('Not participating')).toBe('1');
+        const betaCard = within(screen.getByText('Beta', { exact: true }).closest('li') as HTMLElement);
+        expect(betaCard.getByText('555-0101')).toBeTruthy();
+        expect(betaCard.getByText('https://beta.example.org')).toBeTruthy();
+        expect(betaCard.getByRole('button', { name: 'Edit Beta' })).toBeTruthy();
+        expect(betaCard.getByRole('button', { name: 'Delete Beta' })).toBeTruthy();
     });
 
     it('sets the key through a password field and never shows a stored key', async () => {
