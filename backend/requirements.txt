@@ -30,7 +30,7 @@ uvicorn[standard]==0.54.0
 # because 2026.10.18 still carried roots chained to compromised eMudhra/emSign
 # intermediates (GHSA-6q48-6c7w-9gw2); the resolver would otherwise take
 # whatever it found cached.
-certifi==2026.10.23
+certifi==2026.11.20
 sqlalchemy[asyncio]==2.0.25
 asyncpg==0.29.0
 psycopg2-binary==2.9.9
