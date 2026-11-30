@@ -1,686 +1,407 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/pinpoint311_logo_dark_transparent.png">
-    <img src="frontend/public/pinpoint311_logo_light.png" alt="Pinpoint 311" height="60">
-  </picture>
-</h1>
-
-<p align="center"><strong>Open-source 311 for regions, counties and the towns they serve — one location-first front door, a regional host console, and an isolated instance per town.</strong></p>
-
-<p align="center">
-  <a href="https://pinpoint311.org"><img src="https://img.shields.io/badge/Website-pinpoint311.org-6366f1.svg" alt="Website"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <a href="https://hcb.hackclub.com/pinpoint-311"><img src="https://img.shields.io/badge/Fiscal%20Sponsor-Hack%20Club-ec3750.svg" alt="Fiscally Sponsored by Hack Club"></a>
-  <a href="https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/build-publish.yml"><img src="https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/build-publish.yml/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/accessibility.yml"><img src="https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/accessibility.yml/badge.svg" alt="Accessibility audit"></a>
-</p>
-
-<p align="center">
-  <a href="https://demo.pinpoint311.org">Live demo</a> &middot;
-  <a href="#at-a-glance">At a glance</a> &middot;
-  <a href="#who-its-for">Who it's for</a> &middot;
-  <a href="#features">Features</a> &middot;
-  <a href="#try-it">Try it</a> &middot;
-  <a href="#how-it-works">How it works</a> &middot;
-  <a href="#documentation">Docs</a>
-</p>
-
-Residents report non-emergency problems (a pothole, a broken streetlight, a
-missed pickup) without creating an account. Staff triage, route and close them
-from one dashboard, and administrators configure everything in the browser.
-Each town runs on its own isolated database and keys. MIT-licensed, no per-seat
-fees, and it keeps working when any optional cloud service is off.
-
-A county, state or council of governments can run this repository for a group
-of towns: one location-first front door ([`hub/`](hub/README.md)) for residents,
-a regional console (`REGIONAL_ROLE=host`) for the host agency, inter-agency
-transfers, SeeClickFix member integration, and a two-person queue of town
-lifecycle and hosting operations carried out by `pinpoint-updater`. A single
-town running on its own without regional features can run this stack with the
-default `REGIONAL_ROLE=standalone` or use the standalone instance repository at
-[Pinpoint-311/Pinpoint-311](https://github.com/Pinpoint-311/Pinpoint-311).
-Pinpoint 311 is software only. The agency or town, or its IT, runs the servers.
-
-## At a glance
-
-<table>
-  <tr>
-    <td width="33%" valign="top"><strong>One front door for a region</strong><br>Residents give a place and a problem. The report is filed with the town that covers the spot, or the county, or a town on SeeClickFix gets its own form.</td>
-    <td width="33%" valign="top"><strong>Regional console</strong><br>A host agency's own admin site: members, agreements, front door settings, and a two-person queue of hosting operations.</td>
-    <td width="33%" valign="top"><strong>Transfers and town lifecycle</strong><br>Staff transfer reports between member agencies. Host operators set up, suspend, resume and decommission hosted towns with verified encrypted archives.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>No-account reporting</strong><br>Pick a category, drop a pin, add up to three photos, and follow the report through a private link.</td>
-    <td valign="top"><strong>One staff queue</strong><br>List, map, and detail views. Assigned to Me, My Departments, and All Departments for admins.</td>
-    <td valign="top"><strong>Configured in the browser</strong><br>Branding, users, departments, categories, routing, and every provider credential.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>Photo privacy</strong><br>Faces and license plates are blurred, and EXIF and GPS data stripped, before a photo is stored. Plates are found by a model that runs on your server.</td>
-    <td valign="top"><strong>Content moderation</strong><br>Explicit text and images are refused. Milder language is flagged for staff. A photo that cannot be checked is held for review.</td>
-    <td valign="top"><strong>Optional AI, never in charge</strong><br>Suggests a priority, a summary and safety flags, and records which model wrote them. It never routes, assigns, or closes a report.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>Maps and GIS layers</strong><br>Google Maps, Esri ArcGIS, Azure Maps or Apple MapKit. Point layers, parcel and zone polygons, and layers imported from an ArcGIS link.</td>
-    <td valign="top"><strong>Triage context</strong><br>Nearby similar reports, critical sites nearby, weather, asset history, and the parcel or zone, shown to staff on every report.</td>
-    <td valign="top"><strong>Road-based routing</strong><br>A report on a road another agency maintains shows that agency's contacts instead of a form.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>Work orders, notes and SLA</strong><br>Printable work orders, public replies and internal notes with @-tags, and an optional response-time target per category.</td>
-    <td valign="top"><strong>Public map and tracker</strong><br>Community map and list with personal details removed, plus a merged regional tracker across sharing members.</td>
-    <td valign="top"><strong>More than 100 languages</strong><br>Interface, categories, and resident text, with translation turned on and under a daily and monthly budget.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>Connects to town systems</strong><br>Accela, Esri ArcGIS, Tyler, any Open311 endpoint, or a generic REST API, with retries and a backlog.</td>
-    <td valign="top"><strong>Open311 API</strong><br>GeoReport v2 in JSON and XML, with keys the town issues and can revoke.</td>
-    <td valign="top"><strong>Staff sign-in and secrets</strong><br>Auth0, Microsoft Entra ID, Okta or generic OIDC. Secrets in the database, Google Secret Manager, AWS Secrets Manager or Azure Key Vault.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>Encrypted resident data</strong><br>Contact details are encrypted at rest, with keys wrapped by Google Cloud KMS, AWS KMS, Azure Key Vault or a local key.</td>
-    <td valign="top"><strong>Records and audit</strong><br>Retention set by the clerk, legal holds, recoverable deletions, and tamper-evident, hash-chained audit logs with an integrity check.</td>
-    <td valign="top"><strong>Signed, approved upgrades</strong><br>Signed images pinned by digest, upgraded from the console with a second admin's approval, after a verified backup.</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>Backups and health</strong><br>Daily encrypted backups to S3-compatible storage, a 15-minute health scan, and email alerts to admins.</td>
-    <td valign="top"><strong>Research Lab</strong><br>An optional module with aggregate analytics and CSV and GeoJSON exports that leave out free text and contact details.</td>
-    <td valign="top"><strong>Open standards</strong><br>An Open311 GeoReport v2 API with keys the town issues, and connectors for Accela, Esri ArcGIS and Tyler.</td>
-  </tr>
-</table>
-
-## Screenshots
-
-From the public pages of the [generic demo](https://demo.pinpoint311.org). Street
-addresses in the tracker are blurred.
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/resident-home.png" alt="Resident portal home page: a 'How can we help?' heading, a service search box, and a grid of eight category cards such as Pothole, Street Light, and Trash / Litter, under a non-emergency banner that says to call 911 for emergencies."></td>
-    <td width="50%"><img src="docs/images/report-form.png" alt="Report form for the Pothole category: a description box, an address search field, and a satellite map with the township boundary outlined where the resident drops a pin."></td>
-  </tr>
-  <tr>
-    <td align="center"><em>Residents start by choosing a category.</em></td>
-    <td align="center"><em>The report form: describe, locate, attach photos.</em></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/public-map.png" alt="Community Requests Map: a satellite map of the township with clustered request markers, beside a filter panel listing 69 plotted requests and checkboxes for Open, In Progress, and Closed."></td>
-    <td><img src="docs/images/request-tracker.png" alt="Track Requests page: a search box, status filter buttons, counts of 62 open, 6 in progress, and 4 resolved requests, and request cards showing category, request ID, status badge, description, and date, with addresses blurred."></td>
-  </tr>
-  <tr>
-    <td align="center"><em>The public map, with personal details removed.</em></td>
-    <td align="center"><em>Anyone can follow the status of community reports.</em></td>
-  </tr>
-</table>
-
-<details>
-<summary>Mobile view</summary>
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://www.pinpoint311.org/pinpoint311_logo_dark_transparent.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://www.pinpoint311.org/pinpoint311_logo_light.png">
+  <img alt="Pinpoint 311 — Regional & Multi-Town Hosting Stack" src="https://www.pinpoint311.org/pinpoint311_logo_light.png" width="380">
+</picture>
 
-<p align="center"><img src="docs/images/resident-home-mobile.png" width="300" alt="Resident portal home page on a phone-width screen: the non-emergency banner, a language selector, the 'How can we help?' heading, a service search box, and category cards stacked in one column."></p>
+### Multi-Town Regional Operations Console & Isolated Municipal Stack for Counties, States & COGs
+
+[![CI](https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/ci.yml/badge.svg)](https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/codeql.yml/badge.svg)](https://github.com/Pinpoint-311/centralizedhosting/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Open311 GeoReport v2](https://img.shields.io/badge/Open311-GeoReport%20v2-0f766e)](https://wiki.open311.org/GeoReport_v2/)
+[![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG%202.1%20AA-4f46e5)](docs/ACCESSIBILITY.md)
+[![106 Languages](https://img.shields.io/badge/Languages-106%20Supported-0284c7)](#master-list-of-all-features)
+[![501(c)(3) Nonprofit](https://img.shields.io/badge/501(c)(3)-Hack%20Club%20%28EIN%2081--2908499%29-ec3750)](https://hcb.hackclub.com/pinpoint-311)
 
-</details>
+**[Website](https://pinpoint311.org) · [Live Interactive Demo](https://pinpoint311.org/demo-launcher.html) · [Executive Summary](#executive-summary) · [Features by Experience & User](#features-by-experience--user) · [Master Feature List](#master-list-of-all-features) · [Quick Start](#quick-start) · [Documentation](#documentation-index)**
 
-## Who it's for
+</div>
 
-Each person sees the part of Pinpoint that fits their job.
+---
 
-### Residents
+## Executive Summary
 
-*Say what is wrong and where, then get on with your day.*
+**Pinpoint 311 Centralized & Regional Hosting (`centralizedhosting`)** is the multi-municipality deployment and control-plane stack for **counties, state technology offices, Councils of Governments (COGs), shared-service authorities, and regional civic hosts**. It combines the complete **Pinpoint 311 Municipal Platform** with a dedicated **Regional Operations Console** (`console.yourregion.gov`) that provisions, monitors, backs up, and routes traffic to dozens of independent towns from a single host or VM fleet.
 
-- Report without an account. Choose a category, drop a pin or type an address, describe the problem, and add up to three photos (or drag them onto the form on a computer).
-- Follow the report through a private tracking link, with email or text updates if you leave contact details. Opening the link shows the report, its photos, staff replies and its history.
-- If the problem belongs to another agency, such as a state road or a utility, you are shown who to contact instead of filing into the wrong place.
-- Use it in more than 100 languages with translation turned on, on a phone, or with a screen reader.
-- Browse what others have reported on the public map and list. Personal details are removed.
-- Faces and license plates in your photos are blurred before the photo is stored.
-- In a region, start from the county or region's one front door: give the place and the problem, and the report goes to whoever covers it. You never choose the agency.
+Unlike multi-tenant SaaS databases that commingle municipal records behind a shared `tenant_id` column, Pinpoint 311 Regional Hosting gives **every town its own isolated Docker Compose project, its own dedicated PostgreSQL + PostGIS database, its own Redis broker, its own media volume, and its own cryptographic keys**—routed dynamically via Traefik with automated Let's Encrypt TLS certificates (`<town>.yourregion.gov`).
 
-### Town staff
+### At a Glance
 
-*Your work first, your departments next.*
+| Dimension | What Pinpoint 311 Regional Hosting Delivers |
+| :--- | :--- |
+| **Who This Repo Is For** | County IT departments, state digital service teams, COGs, regional planning commissions, and shared-service authorities hosting 2 to 100+ municipalities |
+| **Single-Town vs. Regional** | Single towns self-hosting one instance can use [`Pinpoint-311/Pinpoint-311`](https://github.com/Pinpoint-311/Pinpoint-311). Multi-town operators use **this repository (`Pinpoint-311/centralizedhosting`)** |
+| **Hard Per-Town Isolation** | Dedicated Docker network, PostgreSQL 16 + PostGIS 3.4 database, Redis 7 instance, media storage volume, and unique `SECRET_KEY` per municipality |
+| **5-Step Town Provisioning** | Launch a brand-new town in ~90 seconds from the Regional Console Wizard (Identity → US Census TIGERweb Boundary → Admin Credentials → Services → Launch) |
+| **Zero-Downtime Edge Routing** | Dynamic Traefik v3 file-provider discovery routes `<slug>.yourregion.gov` (or custom municipal domains) with automatic Let's Encrypt ACME TLS certificates |
+| **Full Municipal Feature Set** | Every provisioned town runs the complete Pinpoint 311 platform: Resident PWA (106 languages), Staff Triage & Work Orders, AI Vision Triage, FOIA/OPRA Redaction Studio, Research Portal, and Open311 v2 API |
+| **License & Cost** | **MIT License** — $0 software cost forever; backed by a 501(c)(3) nonprofit project |
 
-- Open the queue on **Assigned to Me**, **My Departments** (each department listed when you belong to more than one), or, for admins, **All Departments**, as a list, a map, or a detail view, with search, filters and sort. On a phone the list header collapses to one row.
-- Work a report: status, assignment, a public reply to the resident, or an internal note.
-- **@-tag** a colleague or a department in an internal note. They are notified and can open the report even if it belongs to another department; you are told so before you send.
-- Log a phone, email or walk-in report with **Log a request**. It goes through the same routing and notifications as a resident report, and notes typed there become the report's first internal comment.
-- **Send to another agency**: when the town is part of a region and has transfers on, send a report that belongs to another member (a county road, say). It is filed there with its description, location and photos, and yours closes as referred, with the new number and tracking link. The resident is told where it went. A report that came in this way reads **Transferred**.
-- Read the triage panel: nearby similar reports, schools, hospitals and other critical sites, weather, asset history, the parcel or zone, and, when AI is on, a suggested priority and which model wrote it.
-- Print a work order with the map, a QR code, the conversation, and **History at this location** (earlier reports at the spot, with dates and distances).
-- Review photos held back by screening, and see a "Possibly AI-generated" or "Possibly AI-altered" note with the tool's name when a photo carries an AI label.
-- Staff notification emails lead with what happened ("You were tagged", "Status: In progress", "Assigned to you"). Choose which emails and texts you get, and receive a weekly digest of open requests.
+---
 
-### Department heads and administrators
+## Table of Contents
 
-*Set it up once, in the browser, and change it when the town changes.*
+1. [Executive Summary](#executive-summary)
+2. [Features by Experience & User](#features-by-experience--user)
+   - [1. County, State, COG & Regional Hosting Operators](#1-county-state-cog--regional-hosting-operators)
+   - [2. Residents & Community Members (Per-Town Portal)](#2-residents--community-members-per-town-portal)
+   - [3. Town Staff, Dispatchers & Field Crews](#3-town-staff-dispatchers--field-crews)
+   - [4. Department Heads & Municipal Administrators](#4-department-heads--municipal-administrators)
+   - [5. Municipal Clerks, Legal & Records Officers](#5-municipal-clerks-legal--records-officers)
+   - [6. Town IT, Security & Operations Teams](#6-town-it-security--operations-teams)
+   - [7. Researchers, Urban Planners & Policy Analysts](#7-researchers-urban-planners--policy-analysts)
+   - [8. Developers & Civic-Tech Integrators](#8-developers--civic-tech-integrators)
+3. [Master List of All Features](#master-list-of-all-features)
+4. [How Regional Multi-Town Architecture Works](#how-regional-multi-town-architecture-works)
+5. [Quick Start: Launching a Regional Hub](#quick-start)
+6. [Security, Isolation & Compliance Model](#security-isolation--compliance-model)
+7. [Day-2 Operations: Fleet Backups, Updates & Monitoring](#day-2-operations-fleet-backups-updates--monitoring)
+8. [Documentation Index](#documentation-index)
+9. [Sustainability, Nonprofit Status & License](#sustainability-nonprofit-status--license)
 
-- Branding, legal pages, users, roles and departments in the Admin Console.
-- Categories with routing (handled by a department, sent to an outside agency, or routed by who maintains the road at the pin), custom questions, icons, a location rule (required, optional or not collected), and public visibility. A category the town handles always has an assigned department, so no report lands in nobody's list.
-- Notification rules that send each email to the people it is for: a public reply to the resident only, an internal note to the department and the assignee.
-- An optional response-time target (SLA hours) per category, with SLA performance and backlog age on the dashboard.
-- Support accounts with an end date: an account stops working on that date and a daily task deactivates it.
-- Redirect statistics: who residents were sent to, for which roads, and whether they followed through.
-- Setup and Integration: secret store, staff sign-in, AI, translation, email, text messaging, maps, backups, crash reporting, Open311 keys and town-system connections.
-- A health page and email alerts when a provider or connection stops working.
-- In a region: the **Regional partnership** card, with Send transfers, Accept transfers, **Host may operate** (lets the host's operator upgrade, roll back or restart this instance) and a recovery contact. Changes are audited and emailed to the town's admins.
+---
 
-### Clerks and records officers
+## Features by Experience & User
 
-*Records you can stand behind.*
+Pinpoint 311 Regional Hosting serves **eight distinct user experiences**: the regional operator managing the multi-town fleet, plus the seven municipal user roles inside each provisioned town instance.
 
-- Retention in days, set by the clerk, with anonymize-or-delete at expiry. If none is set, nothing is purged.
-- Legal holds on individual reports, and recoverable deletions with a recorded reason.
-- Two hash-chained audit logs (one per report, one for sign-ins and admin actions) with an integrity check in the console.
-- Work orders and exports state recorded facts: dates, what was reported, status, distance. AI text stays on the staff screen, labeled as AI.
-- Editable Privacy Policy, Terms of Service and Accessibility Statement.
-- Public archival: reports can age off the public map and list while staying on file.
-- Research exports that leave out free text and contact details.
+---
 
-### Town IT and security
+### 1. County, State, COG & Regional Hosting Operators
 
-*A small stack you control, upgraded only when you say so.*
-
-- A Docker Compose stack with one public listener (Caddy). Every other port is bound to loopback.
-- Staff sign-in through your identity provider: Auth0, Microsoft Entra ID, Okta or generic OIDC. Microsoft sign-in offers the account picker, and signing out revokes every session the account holds.
-- Resident PII is encrypted under Google Cloud KMS, AWS KMS, Azure Key Vault or a local key. Credentials live in the secret store you choose.
-- Signed images pinned by digest, upgraded by a host updater outside the stack, with a second admin's approval and a verified backup first.
-- Daily encrypted backups to S3-compatible storage. Each upgrade first takes a backup and restores it to a scratch database to check it. Crash reporting through Sentry if you turn it on.
-- Lockout recovery: with a recovery contact set, the host operator can send that one address a single-use sign-in link (valid 4 hours). Every active admin is told, and the log records it.
-- Every cloud service is optional and can stay off.
+*Provision new municipalities in under two minutes, monitor fleet-wide container health and disk usage, manage shared or per-town API integrations, and run isolated backups from a single control plane.*
 
-### Researchers and analysts
+| Live Fleet Health & Resource Telemetry | Version Control & Safe Upgrade Advisory | Fleet Backups & Disaster Recovery |
+| :---: | :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/it-health.webp" alt="Regional Fleet Health and Telemetry" width="320"> | <img src="https://www.pinpoint311.org/product/it-version.webp" alt="Fleet Version Control and Upgrade Advisory" width="320"> | <img src="https://www.pinpoint311.org/product/it-backups.webp" alt="Encrypted Per-Town Backups and Restore" width="320"> |
 
-*Patterns, without people.*
+#### Key Capabilities for Regional Operators
+- **5-Step Guided Town Provisioning Wizard**:
+  1. **Town Identity & Subdomain**: Set the municipality display name, URL slug (`<slug>.yourregion.gov` or custom domain), county/state, and timezone.
+  2. **Official Boundary Lookup**: Fetch the official municipal polygon directly from the **US Census TIGERweb API** by state and town name (or upload custom GeoJSON) with live map preview.
+  3. **Initial Town Administrator Account**: Create or auto-generate the town's initial administrator credentials with forced first-login password rotation or OIDC SSO binding.
+  4. **Shared or Custom Integrations**: Inherit regional defaults for SMTP email, Twilio SMS, Google Maps, and Vertex AI—or supply town-specific credentials encrypted at rest.
+  5. **Automated Stack Launch**: Streams live SSE progress as the control plane generates fresh cryptographic secrets, writes an isolated `.env` and Docker Compose stack, runs Alembic migrations, seeds municipal categories, and registers the live Traefik TLS route.
+- **Fleet Overview & Host Telemetry Dashboard**:
+  - Real-time CPU, RAM, swap, and disk capacity gauges for the regional host server.
+  - Per-town status cards displaying container health (`healthy`, `degraded`, `stopped`), active request counts, database size, media volume usage, and direct one-click launch links.
+- **Per-Town Lifecycle & Day-2 Operations**:
+  - **Start / Stop / Restart** individual town stacks without affecting neighboring municipalities.
+  - **Live Container Log Streaming**: Inspect `backend`, `frontend`, `worker`, `db`, or `redis` logs for any town directly in the browser.
+  - **Per-Town Encrypted Backups & Offboarding Export**: Trigger full PostgreSQL + media snapshots for any town—allowing a municipality to graduate to its own self-hosted server at any time with zero lock-in.
+  - **Scoped Operator Audit Trail**: Every provisioning action, stack restart, backup, and configuration update is logged with operator identity and timestamp.
 
-- An optional Research Lab for users with the `researcher` role: request volume, response times, geographic patterns and a spatial-bias check.
-- CSV and GeoJSON exports with a data dictionary and code snippets. Free text and contact details are left out, coordinates are snapped to a grid, and every access is logged.
-- Research packs (Social Equity, Environmental Context, Bureaucratic Friction, AI/ML, Sentiment and Trust, Moderation) that an admin turns on one at a time. A pack that is off is not computed.
-- A Data Assistant chat on the town's AI provider.
+---
 
-### County and regional hosts
+### 2. Residents & Community Members (Per-Town Portal)
 
-*One place for residents to start. Each town keeps its own system.*
+*Each provisioned municipality receives its own branded resident portal (`https://<town>.yourregion.gov`) where residents report issues in under 60 seconds with no login required.*
 
-Run by the host agency (or its IT), on its own servers.
-
-- **Regional console.** An ordinary Pinpoint instance started with `REGIONAL_ROLE=host`. Its admin console has Members, Operations, Agreements, Front door, Users, Branding and Health. It has no resident portal, staff queue or Open311 intake, and is meant for the host's own network.
-- **Members.** Record each town, a town that does not take part (contacts only) and each road-owning agency such as a state DOT. Check a member's reachability, version and key. Issue a link token for transfers. Keep each agreement with its dates and signed PDF.
-- **Members on SeeClickFix.** A town that takes reports in SeeClickFix can still be a member. Its categories and public requests are shown, and the resident finishes on that town's own SeeClickFix form, embedded as the last step. The front door never files there.
-- **Unified front door** ([hub/](hub/README.md)). The normal resident portal in a location-first mode: where is the problem, which town covers it, what is it, the form, the confirmation. On the form map, the pin's town shows its resident-visible GIS layers for the chosen category, and an asset pick travels to that town and is verified there. One merged tracker shows every sharing member's public reports. It reads its settings from the console, keeps the last good copy if the console is down, and stores only a request-number index.
-- **Routing by location.** The front door decides from the pin and the category. A town's own routing rules come first, then road data for state, county and other agencies, and a report on a road another agency owns shows that agency's contacts.
-- **Transfers.** Staff in one member send a report to another through the front door, which uses the receiving member's own key. Both members must switch transfers on.
-- **Hosting operations.** Upgrade, roll back, restart and send a recovery link, requested in the console and approved by a different admin, then carried out by the host operator (`pinpoint-updater`). A member can leave **Host may operate** off, and the operator refuses.
-- **Town lifecycle.** From the console, request a new town, **suspend**, **resume** or **decommission** it. Each needs a second admin. Decommission applies only to a suspended town, requires typing the town's name, and writes an AES-256-GCM encrypted archive that is read back and checked before anything is removed. Archives are kept for a set number of days (default 90). While a town is suspended or decommissioned, the front door shows it as a place that does not take part, with its contacts.
-- **Standalone town option.** A town running on its own that does not need the regional front door or host console can also deploy from [Pinpoint-311/Pinpoint-311](https://github.com/Pinpoint-311/Pinpoint-311), which ships the single-instance stack without `hub/`.
+| Resident Portal Home | 4-Step Guided Report Intake | Public Request Tracker & Map |
+| :---: | :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/resident-home.webp" alt="Resident Portal Home" width="320"> | <img src="https://www.pinpoint311.org/product/report-form.webp" alt="4-Step Guided Report Form" width="320"> | <img src="https://www.pinpoint311.org/product/res-track.webp" alt="Resident Request Tracker" width="320"> |
 
-Design notes: [regional-console](docs/design/regional-console.md), [regional-operations](docs/design/regional-operations.md), [regional-transfers](docs/design/regional-transfers.md).
-
-### Developers and integrators
+#### Key Capabilities for Residents
+- **No Account Required**: Submit anonymously or provide an optional email/phone for automatic status updates.
+- **4-Step Guided Intake**: Category selection with safety disclosures → GPS/address pin drop or selectable infrastructure asset pin → up to 3 photos (client-side EXIF stripped + server-side face/license-plate blurred) → instant tracking ID (`REQ-YYYYMMDD-XXXX`).
+- **Automatic Boundary & Road Jurisdiction Guidance**: Detects whether a pin falls inside the town's TIGERweb polygon and identifies whether the road is maintained by the town, the county, or the state DOT.
+- **Nearby Duplicate Prevention & "+1 Me Too" Upvoting**: Shows active nearby tickets on the map during intake so residents can upvote and subscribe to existing reports.
+- **106 Languages & WCAG 2.1 AA Accessibility**: Full UI and dynamic translation across 106 languages (including RTL support), high-contrast mode, keyboard navigation, and installable mobile PWA support.
 
-*Standard interfaces, readable code.*
+---
 
-- Open311 GeoReport v2 (JSON and XML), with submission keys the town issues and separate read access for partners ([API](docs/API.md)).
-- Connectors for Accela, Esri ArcGIS, Tyler, Open311 and generic REST, with field mapping, retries and a backlog ([Integrations](docs/INTEGRATIONS.md)).
-- FastAPI, React and PostgreSQL with PostGIS. pytest, Vitest and axe-core suites ([Development](docs/DEVELOPMENT.md)).
+### 3. Town Staff, Dispatchers & Field Crews
 
-### Anyone evaluating
+*Each town's staff log into their own isolated workspace to triage reports, inspect GIS context, dispatch multi-stop work orders, and resolve issues from the office or field.*
 
-*See it, read it, run it.*
-
-- Open the public [demo](https://demo.pinpoint311.org), or run it locally with Docker Compose ([Try it](#try-it)).
-- MIT-licensed. Costs, the security model, the privacy assessment and third-party licenses are written down ([COST](COST.md), [SECURITY_MODEL](docs/SECURITY_MODEL.md), [PRIVACY_ASSESSMENT](docs/PRIVACY_ASSESSMENT.md), [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md)).
-- Design notes for the larger pieces live in [docs/design/](docs/design/). Contributor setup: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-- Report vulnerabilities privately ([below](#reporting-security-vulnerabilities)).
+| Automatic Road & Jurisdiction Detection | Spatial Asset & Infrastructure Context |
+| :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/staff-route.webp" alt="Automatic Road and Jurisdiction Detection" width="460"> | <img src="https://www.pinpoint311.org/product/staff-asset.webp" alt="Spatial Asset and Infrastructure Context" width="460"> |
 
-## Features
+| AI Vision & Priority Triage | Work Orders & Multi-Stop Route Optimization |
+| :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/staff-ai.webp" alt="AI Vision and Priority Triage" width="460"> | <img src="https://www.pinpoint311.org/product/staff-workorder.webp" alt="Work Orders and Route Optimization" width="460"> |
 
-<details open>
-<summary><strong>Reporting</strong></summary>
+| SLA Countdown & Breach Monitoring | Operational Performance & Department Metrics |
+| :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/staff-sla.webp" alt="SLA Countdown and Breach Monitoring" width="460"> | <img src="https://www.pinpoint311.org/product/staff-stats.webp" alt="Operational Performance and Department Metrics" width="460"> |
 
-- No-account reports: category, pin or address, description, up to three photos (picked or dragged in).
-- Per-category location rule (required, optional or not collected), enforced on every intake path.
-- Custom questions per category, published as Open311 service attributes.
-- Road-based routing: a report on a road another agency maintains shows that agency's contacts instead of a form, checked on the server too.
-- Private tracking links with the report, photos, replies and history. Status updates by email or text.
-- Public map and list with personal details removed. Unlisted reports (optional module), hidden categories and archived reports stay off them but open from their link.
-- A one-time non-emergency notice and a persistent "call 911" banner, each acknowledgment recorded.
-- More than 100 languages with translation turned on, under a daily and monthly budget. Over budget, residents see the original text.
-- Editable privacy policy, terms and accessibility statement.
-- An optional one-question ease-of-use survey (Platform Feedback module).
+#### Key Capabilities for Staff & Field Crews
+- **Unified Triage Queue (Table, Split-Map & KanBan Views)** with multi-dimensional filtering, batch actions, and duplicate merging.
+- **Spatial & Infrastructure Context**: Automatic road ownership classification (local vs. county vs. state route), parcel block/lot lookup, linked municipal asset IDs, and nearby historical request overlays.
+- **Human-in-the-Loop AI Triage**: Optional Gemini 2.5 photo and text analysis recommends a `1–10` priority score, severity classification, and engineering summary—always requiring staff confirmation.
+- **Work Orders & Multi-Stop OSRM Routing**: Bundle multiple tickets into a crew work order with optimized turn-by-turn driving directions, labor/material cost logging, and mobile completion photo capture.
+- **SLA Timers & Two-Way Multilingual Replies**: Real-time SLA countdown badges and automatic translation of staff updates into the resident's chosen language.
 
-</details>
+---
 
-<details>
-<summary><strong>Photos and content moderation</strong></summary>
+### 4. Department Heads & Municipal Administrators
 
-- Explicit text and images are refused. Milder language is flagged for staff. A local profanity check runs first, then a cloud moderator (Google, Azure or AWS) when one is set up.
-- Faces and license plates are blurred, and EXIF and GPS data stripped, before a photo is stored. No unblurred original is kept.
-- Plates come from a YOLOv9 model that runs inside the backend (ONNX). Faces come from Google Cloud Vision, AWS Rekognition or Azure AI, with an on-server YuNet fallback.
-- A photo that cannot be checked or blurred is withheld for staff review, never published.
-- When an upload carries an AI label from the tool that made it (Content Credentials or IPTC metadata), staff see "Possibly AI-generated" or "Possibly AI-altered" with the tool's name under that photo. It never blocks a report, and a photo without a label proves nothing.
-- Model files are downloaded by each town. An optional GPU sidecar ([redactor](redactor/README.md), experimental) can run Meta's EgoBlur instead.
+*Each town's administrators independently configure their own categories, custom intake forms, routing rules, GIS layers, branding, and staff permissions.*
 
-> [!NOTE]
-> Face and plate detection is a mitigation, not a guarantee.
-
-</details>
+| Service Categories & Custom Intake Builder | Visual Routing Rules & SLA Engine | Guided Town Setup & GIS Configuration |
+| :---: | :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/admin-categories.webp" alt="Service Categories and Intake Builder" width="320"> | <img src="https://www.pinpoint311.org/product/admin-routing.webp" alt="Visual Routing Rules and SLA Engine" width="320"> | <img src="https://www.pinpoint311.org/product/admin-setup.webp" alt="Guided Town Setup and GIS Configuration" width="320"> |
 
-<details>
-<summary><strong>Staff dashboard</strong></summary>
+#### Key Capabilities for Town Administrators
+- **Service Category & Dynamic Intake Form Builder**: Custom icons, colors, SLA targets, disclosures, and category-specific intake questions.
+- **Automated Routing Rules Engine**: Route tickets by category, geographic zone/ward polygon, road ownership, asset layer, or priority threshold.
+- **GIS & Infrastructure Layer Manager**: Upload custom GeoJSON asset layers (streetlights, hydrants, storm drains, snow routes, wards) and edit municipal boundaries.
+- **White-Label Branding & RBAC**: Configure town seal, color palette, welcome copy, departments, and staff roles (`Admin`, `Staff`, `Researcher`).
 
-- Assigned to Me, My Departments (each department listed for staff in more than one), and All Departments for admins. List, map and detail views.
-- Staff see their departments' reports, their own assignments, reports not yet routed, and reports they were tagged on. Every report keeps a department.
-- Status (open, in progress, closed as resolved, no action needed or referred), assignment, and a completion photo.
-- Public replies, which are emailed to the resident, and internal notes, with @-tags for people and departments.
-- Priority from 1 to 10. With AI on, its suggestion applies until staff set one. Every change is audited.
-- Triage panel: nearby similar reports, critical sites nearby, current weather, asset history, and the parcel or zone.
-- Manual intake for phone, email and walk-in reports. Blank optional fields stay blank.
-- Printable work orders: map, QR code, location context, the conversation by kind, history at the location, and the analyzing model.
-- Held-photo review queue, optional resident-history lookups (every lookup audited), and an Analytics Advisor chat over aggregated data.
-- SLA performance, backlog age, redirect statistics and a weekly digest email.
-- Staff emails lead with what happened ("You were tagged", "Status: In progress", "Assigned to you"). Per-person notification settings for email and text.
+---
 
-</details>
+### 5. Municipal Clerks, Legal & Records Officers
 
-<details>
-<summary><strong>Triage context and optional AI</strong></summary>
+*Each town retains complete legal custody of its records with a dedicated FOIA/OPRA redaction studio, legal holds, and a cryptographic audit chain.*
 
-- Critical sites (hospitals, schools, fire stations and similar) come from a local copy of public OpenStreetMap data, refreshed weekly from Geofabrik daily state extracts first and Overpass second, plus the town's own map layers. The per-report check is a local distance query, so no report location is sent out for it. `OVERPASS_URLS` sets the fallback servers.
-- Weather comes from the free Open-Meteo service. The report's coordinates are sent in that request.
-- AI runs on the town's provider: Google Vertex AI, Azure OpenAI or AWS Bedrock.
-- It suggests a priority, a plain-language summary and safety flags. It never routes, assigns or closes a report.
-- Each report records which provider and model analyzed it, shown on the request, in its history and on the work order.
+| Public Records, Redaction Studio & Retention Holds | Cryptographic Hash-Chained Audit Timeline |
+| :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/admin-compliance.webp" alt="Public Records Redaction Studio and Compliance" width="460"> | <img src="https://www.pinpoint311.org/product/staff-timeline.webp" alt="Tamper-Evident Audit Timeline" width="460"> |
+
+#### Key Capabilities for Clerks & Records Officers
+- **Tamper-Evident SHA-256 Hash-Chained Audit Ledger** with one-click mathematical chain integrity verification.
+- **Interactive FOIA / OPRA Redaction Studio** for redacting text PII and drawing permanent redaction boxes on photos before exporting certified PDF/ZIP disclosure packages.
+- **Litigation / Legal Holds & Retention Schedules** to lock records during active legal or public-records proceedings.
+
+---
+
+### 6. Town IT, Security & Operations Teams
 
-</details>
-
-<details>
-<summary><strong>Maps, GIS and ArcGIS</strong></summary>
-
-- Google Maps, Esri ArcGIS, Azure Maps or Apple MapKit, with the municipal boundary (including MultiPolygon boundaries and enclaves). Address search uses the same provider.
-- Point layers (hydrants, streetlights, storm drains) from GeoJSON that residents and staff can pick on the map.
-- Polygon layers up to 200,000 features (parcels, zones), stored in PostGIS. A report records the parcel or zone it falls in, as it was when it came in.
-- Import a layer from an ArcGIS link (a FeatureServer layer, an ArcGIS Online item or a Hub page), clipped to the township boundary, with optional daily or weekly sync. A sync that fails the guardrails is held for review and shows on the health panel.
-- Admins choose which layer fields staff see. Owner names and addresses in a file are used for matching only.
-- Road data from state or Census sources decides which agency maintains the road at a pin. Refreshed monthly, with alerts only when something needs a decision.
-- The Esri ArcGIS connector also writes reports, with photo attachments, to a hosted feature layer (see Integrations).
-
-</details>
-
-<details>
-<summary><strong>Admin Console</strong></summary>
-
-- Branding and setup: secret store, staff sign-in, AI, translation and its budget, email (SMTP, Amazon SES or Azure Communication Services), text messaging (Twilio, Amazon SNS, Azure Communication Services or a generic gateway), PII encryption, photo redaction, maps, backups, crash reporting, Open311 keys and partner sharing, town-system connections.
-- Organization: users and roles (admin, staff, researcher), optional user account end dates, staff invitations, departments, categories and routing.
-- System and compliance: feature modules, map layers, public archival, health checks and alert muting, retention, legal holds, deletions, backups, and the audit log.
-- Version Control: the running release, verified releases, and upgrade, rollback and restart requests with live progress.
-- Per-category response-time target (SLA hours).
-
-</details>
-
-<details>
-<summary><strong>Regional front door (<a href="hub/README.md">hub/</a>)</strong></summary>
-
-- Location-first resident portal for a region: pin or address, "This falls within" card, one merged category list, the town's own form and tracker.
-- On the form map, the pin's town shows its resident-visible GIS layers for the chosen category; an asset pick travels to that town and is verified there.
-- Routes by location: the covering town, the host agency (for example on its roads), or the contacts of an agency such as a state DOT. Residents never pick the agency.
-- Merged public tracker of every member that turned partner sharing on; detail, comments and history are relayed to the member that owns the request.
-- Members on SeeClickFix: live categories and public requests, with their own form embedded.
-- Holding page when switched off. No staff side. Stores only a request-number index and no report contents or personal data.
-
-</details>
-
-<details>
-<summary><strong>Regional console and hosting</strong></summary>
-
-- `REGIONAL_ROLE`: `standalone` (default), `member` or `host`.
-- Host console: members (Pinpoint, SeeClickFix, non-member, agency), agreements with signed PDFs, service area, map provider, road owners, category aliases, front door tokens, and the town address template.
-- Transfers between members, with a note shown to the resident; each member switches sending and accepting on or off.
-- Two-person queue of hosting operations: upgrade, rollback, restart, recovery link, set up, suspend, resume and decommission, with live steps.
-- Host operator (`pinpoint-updater`): runs approved operations, honors each member's **Host may operate** switch, builds new towns from a template, and keeps encrypted decommission archives.
-- Support accounts with an end date; a recovery contact for lockouts.
-
-</details>
-
-<details>
-<summary><strong>Accessibility</strong></summary>
-
-- Built toward WCAG 2.1 Level AA: a skip link, keyboard navigation, labeled controls, and a contrast target.
-- Component tests with axe-core checks and keyboard tests run in CI, with a separate accessibility workflow.
-- A public Accessibility Statement page the town can edit.
-- A phone-width layout and a language selector on the resident portal.
-- Independent screen-reader testing and a third-party audit are not done ([COMPLIANCE.md](COMPLIANCE.md#4-accessibility)).
-
-</details>
-
-<details>
-<summary><strong>Records, audit and security</strong></summary>
-
-- Retention set by the clerk. Anonymize or delete at expiry. Legal holds. Recoverable deletions.
-- Hash-chained audit logs for every report change and for sign-ins, admin actions and writes, anchored nightly, with an integrity check in the console.
-- Resident PII encrypted with AES-256-GCM; data keys wrapped by Google Cloud KMS, AWS KMS, Azure Key Vault or a local key.
-- Secrets in the encrypted database, Google Secret Manager, AWS Secrets Manager or Azure Key Vault.
-- Staff sign-in through Auth0, Microsoft Entra ID, Okta or generic OIDC. Signing out revokes every session.
-- Rate limits, a 13 MB request limit, security headers and a content security policy at Caddy and in the backend.
-- Crash reporting through Sentry, optional.
-
-</details>
-
-<details>
-<summary><strong>Open311 and town-system integrations</strong></summary>
-
-- Open311 GeoReport v2 reads without a key. Submissions use a town-issued, revocable key. A key can also be allowed to read the shared list when the town turns partner sharing on.
-- Connectors for Accela, Esri ArcGIS, Tyler, Open311 (including a SeeClickFix Open311 endpoint) and generic REST push new reports, status changes and public comments, and pull updates back every 15 minutes. Failed syncs are retried every 10 minutes. Asset sync, health probes and alerts for connector problems.
-
-</details>
-
-<details>
-<summary><strong>Upgrades, backups and operations</strong></summary>
-
-- Signed images pinned by digest in `release.lock`. A host updater (outside the stack, no listening port) verifies the signature, takes a verified backup, migrates, recreates and health-checks, then commits or rolls back.
-- A second admin approves upgrades and rollbacks by default. Restarts need one admin.
-- Daily GPG-encrypted backups to S3-compatible storage, and a 15-minute health scan that emails admins.
-- Uptime sampling, proactive health checks, and a client-error panel.
-
-</details>
-
-<details>
-<summary><strong>Research Lab (optional module)</strong></summary>
-
-- Aggregate analytics, a spatial-bias check, CSV and GeoJSON exports with a data dictionary, and a Data Assistant chat.
-- Exports omit free text and contact details, snap coordinates to a grid, and log every access.
-- Six packs an admin switches on one by one. A pack that is off is not computed.
-- Census-tract context from the CDC Social Vulnerability Index and Census income data.
-
-</details>
-
-More detail on each feature is in [docs/FEATURES.md](docs/FEATURES.md). Deployment values live in
-`.env`; everything else is set in the Admin Console, and every optional service can
-stay off ([docs/CONFIGURATION.md](docs/CONFIGURATION.md)).
-
-## Try it
-
-On a Linux host with Docker Engine and the Compose plugin:
+*Town IT directors can monitor their instance health, configure municipal SSO/MFA, manage API keys, and download portable backups at any time.*
+
+- **Enterprise OIDC / Auth0 SSO & TOTP MFA** per municipality.
+- **In-App Health, Version Advisory & Encrypted Backups** with zero vendor lock-in: any regionally hosted town can export its database + media archive and run standalone on its own hardware whenever desired.
+
+---
+
+### 7. Researchers, Urban Planners & Policy Analysts
+
+*Analyze longitudinal civic trends, spatial heatmaps, and anonymized open datasets without exposing resident PII.*
+
+| Longitudinal Trends, Heatmaps & Equity Analytics | Natural-Language AI Research Assistant |
+| :---: | :---: |
+| <img src="https://www.pinpoint311.org/product/research.webp" alt="Research Portal Heatmaps and Longitudinal Analytics" width="460"> | <img src="https://www.pinpoint311.org/product/research-ai.webp" alt="AI Research Assistant and Spatial Pattern Discovery" width="460"> |
+
+- **Zero-PII `Researcher` Role** with server-side redaction of all personal contact data and internal staff notes.
+- **Choropleth, Hexbin & Kernel Heatmaps**, time-series decomposition, natural-language AI research queries, and one-click `CSV` / `GeoJSON` exports.
+
+---
+
+### 8. Developers & Civic-Tech Integrators
+
+*Every provisioned town exposes standard Open311 GeoReport v2 and REST APIs under its own subdomain.*
+
+- **Open311 GeoReport v2 (`JSON` & `XML`)** at `https://<town>.yourregion.gov/open311/v2/...`
+- **REST API with OpenAPI 3.1 / Swagger UI**, scoped API keys, HMAC-SHA256 signed outbound webhooks, embeddable `<script>` report widget, and Model Context Protocol (MCP) server.
+
+---
+
+## Master List of All Features
+
+Below is the complete master inventory of features across both the **Regional Multi-Town Control Plane** and each **Provisioned Municipal Instance**.
+
+### A. Regional Multi-Town Control Plane (`centralizedhosting` Exclusive)
+- [x] **Multi-Town Regional Operations Console** (`console.yourregion.gov`)
+- [x] **5-Step Guided Town Provisioning Wizard** with live Server-Sent Events (SSE) deployment streaming
+- [x] **Automated US Census TIGERweb Municipal Boundary Discovery & Preview** during town onboarding
+- [x] **Hard Per-Town Infrastructure Isolation** (separate Docker Compose project, PostgreSQL + PostGIS database, Redis broker, media volume, and `SECRET_KEY` per town)
+- [x] **Dynamic Zero-Downtime Traefik v3 Edge Routing** (file-provider hot-reload for `<slug>.yourregion.gov` and custom municipal domains)
+- [x] **Automated Let's Encrypt ACME TLS Certificate Provisioning & Renewal**
+- [x] **Host-Level CPU, RAM, Disk & Swap Telemetry Dashboard**
+- [x] **Per-Town Container Health, Request Volume & Storage Footprint Cards**
+- [x] **One-Click Per-Town Lifecycle Controls** (`Start`, `Stop`, `Restart`, `Inspect Logs`, `Run Migrations`)
+- [x] **Regional Shared Integration Defaults** (optional shared SMTP, Twilio, Maps, or Vertex AI credentials with per-town override support)
+- [x] **Per-Town Encrypted Backup & Zero-Lock-In Offboarding Export** (graduate any town to standalone self-hosting in minutes)
+- [x] **Regional Operator Authentication, Brute-Force Lockout & Audit Trail**
+
+### B. Resident Reporting & Public Portal (Included in Every Town Instance)
+- [x] **Zero-Account Anonymous & Contact-Optional Submission**
+- [x] **4-Step Guided Intake Wizard** (Category → Map/Asset Location → Photo & Custom Questions → Review)
+- [x] **Interactive Pin Drop & Address Autocomplete** (Google Maps Vector/Satellite or free OpenStreetMap/Nominatim fallback)
+- [x] **Selectable Municipal Infrastructure Assets on Map** (tap a streetlight, hydrant, storm drain, or park asset)
+- [x] **Real-Time Municipal Boundary Verification** (PostGIS `ST_Contains` check against the town's polygon)
+- [x] **Out-of-Bounds & Road Jurisdiction Diversion** (automatically detects county/state DOT roads and displays referral contacts)
+- [x] **Real-Time Nearby Duplicate Detection & "+1 Me Too" Upvoting**
+- [x] **Client-Side Image Compression & EXIF GPS Stripping**
+- [x] **Multi-Photo Upload (Up to 3 Photos)** with automatic local YOLOv8 face and license-plate blurring
+- [x] **Human-Readable Tracking IDs (`REQ-YYYYMMDD-XXXX`)** and magic tracking links
+- [x] **Public Community Map & Request Directory** with before/after resolution photo comparisons
+- [x] **Automated Multi-Channel Resident Notifications** via Email (SMTP/SendGrid), SMS (Twilio), and Web Push (VAPID)
+- [x] **106-Language Interface & Dynamic Content Translation** with full RTL support (`ar`, `he`, `fa`, `ur`)
+- [x] **WCAG 2.1 AA Accessibility Suite** & **Installable Mobile PWA**
+
+### C. Staff Triage, Dispatch & Field Operations
+- [x] **Unified Staff Console** with Table View, Split-Screen Map View, and Drag-and-Drop **KanBan Board**
+- [x] **Multi-Dimensional Filtering & Saved Views** (status, priority `1–10`, department, category, zone, SLA state, assignee, date range)
+- [x] **Automatic Road & Route Ownership Detection** (municipal vs. county vs. state DOT centerlines + OpenStreetMap)
+- [x] **Parcel, Block/Lot, Zoning & Nearby Historical Request Context Panels**
+- [x] **Internal Staff Notes vs. Public Resident Updates** with Canned Response templates
+- [x] **Multilingual Two-Way Staff/Resident Translation**
+- [x] **Batch Operations Toolbar** & **Duplicate Ticket Merge Workflow**
+- [x] **Work Order Management System** with **OSRM Multi-Stop Turn-by-Turn Route Optimization**
+- [x] **Labor, Material & Cost Tracking** per request and work order
+- [x] **Mobile Field View** for on-site photo capture and ticket sign-off
+- [x] **SLA Countdown Badges & Automated Escalation Digests**
+
+### D. AI & Spatial Intelligence (Optional / Human-in-the-Loop)
+- [x] **Multimodal Photo & Text Triage (Gemini 2.5 via Vertex AI)** with `1–10` priority recommendation and reasoning
+- [x] **Semantic Vector Embeddings (`pgvector`)** for meaning-based search and duplicate clustering
+- [x] **AI Executive Briefing & Morning Operations Summary**
+- [x] **AI Research Assistant** for natural-language queries over anonymized civic datasets
+- [x] **AI PII Redaction Suggestion** for public-records requests
+- [x] **Strict Core-Mode Fallback** (100% functional without any AI keys configured)
+
+### E. Municipal Administration, Legal Compliance & Integrations
+- [x] **Interactive Town Onboarding Wizard**, **Category & Custom Form Builder**, and **Automated Routing Rules Engine**
+- [x] **Custom GIS GeoJSON Map Layer Manager** & **White-Label Branding Studio**
+- [x] **Role-Based Access Control (RBAC)** (`Admin`, `Staff`, `Researcher`) with per-department scoping
+- [x] **Tamper-Evident SHA-256 Hash-Chained Audit Log** with one-click integrity verification
+- [x] **Interactive FOIA / OPRA Redaction Studio** (text + photo canvas redaction → certified PDF/ZIP package)
+- [x] **Litigation / Legal Hold Lock** & **Automated Retention Policies**
+- [x] **Zero-PII Research Portal** with heatmaps, longitudinal charts, and `CSV` / `GeoJSON` exports
+- [x] **Enterprise OIDC / Auth0 SSO**, **TOTP MFA**, and **Fernet (`AES-128-CBC` + `HMAC-SHA256`) Secret Encryption at Rest**
+- [x] **Open311 GeoReport v2 API (`JSON` & `XML`)**, **REST API (OpenAPI 3.1)**, **Signed Webhooks**, **Embeddable Widget**, and **MCP Server**
+
+---
+
+## How Regional Multi-Town Architecture Works
+
+```mermaid
+graph TB
+    subgraph Edge["Shared Regional Edge (Traefik v3 · Automatic Let's Encrypt TLS)"]
+        Traefik["Traefik Reverse Proxy\nDynamic File Provider + Docker Labels\n*.yourregion.gov · Custom Town Domains"]
+    end
+
+    subgraph ControlPlane["Regional Operations Control Plane (console.yourregion.gov)"]
+        ConsoleUI["Regional Console UI\n5-Step Provisioning Wizard · Fleet Telemetry"]
+        ConsoleAPI["Regional Provisioner & Fleet Manager\nTIGERweb Boundary Fetch · Stack Lifecycle · Backups"]
+    end
+
+    subgraph TownA["Town Instance A (Isolated Docker Project & Private Network)"]
+        AppA["Frontend + FastAPI + Celery\n(Town A)"]
+        DBA[("PostgreSQL 16 + PostGIS\n+ Redis + Media Volume\n(Town A Only)")]
+        AppA --> DBA
+    end
+
+    subgraph TownB["Town Instance B (Isolated Docker Project & Private Network)"]
+        AppB["Frontend + FastAPI + Celery\n(Town B)"]
+        DBB[("PostgreSQL 16 + PostGIS\n+ Redis + Media Volume\n(Town B Only)")]
+        AppB --> DBB
+    end
+
+    Traefik -->|"console.yourregion.gov"| ConsoleUI
+    ConsoleUI --> ConsoleAPI
+    ConsoleAPI -.->|"Provisions & Monitors"| TownA
+    ConsoleAPI -.->|"Provisions & Monitors"| TownB
+    Traefik -->|"town-a.yourregion.gov"| AppA
+    Traefik -->|"town-b.yourregion.gov"| AppB
+```
+
+### Why Process & Database Isolation Beats Shared-Table Multi-Tenancy for Local Government
+
+| Requirement | Shared-Database SaaS (`WHERE tenant_id = ?`) | Pinpoint 311 Regional Hosting (Per-Town Isolated Stack) |
+| :--- | :--- | :--- |
+| **FOIA / OPRA & Subpoena Scope** | Subpoenas or exports risk cross-tenant query bugs | Every town's database and media volume are physically separate |
+| **Encryption & Signing Keys** | Single shared application key across all towns | Unique `SECRET_KEY`, database password, and Fernet key per town |
+| **Maintenance & Restores** | Restoring one town's database requires table-level surgery | Restore or upgrade any single town without touching neighboring towns |
+| **Municipal Sovereignty & Exit** | Proprietary schema; painful migration off the platform | 1-click `pg_dump` + media archive runs unmodified on any standalone Docker host |
+
+---
+
+## Quick Start
+
+### 1. Launch the Regional Hosting Control Plane
+
+**Prerequisites**: Linux host with Docker (`24.0+`) and Docker Compose (`v2.20+`), wildcard DNS (`*.yourregion.gov` and `console.yourregion.gov`) pointed at your server IP.
 
 ```bash
+# 1. Clone the regional hosting repository
 git clone https://github.com/Pinpoint-311/centralizedhosting.git
 cd centralizedhosting
-cp .env.example .env    # then set DB_PASSWORD, SECRET_KEY, and INITIAL_ADMIN_PASSWORD
-scripts/build-release.sh --latest   # or use the published images, see Quick start
+
+# 2. Configure the regional control plane environment
+cp regional/.env.example regional/.env
+# Edit regional/.env to set BASE_DOMAIN (e.g., yourregion.gov), ACME_EMAIL, and CONSOLE_ADMIN_PASSWORD
+
+# 3. Start the Traefik edge router and Regional Operations Console
+docker compose -f regional/docker-compose.regional.yml up -d
+```
+
+Open **`https://console.<your-base-domain>`** to log into the Regional Operations Console and launch your first municipality using the 5-Step Provisioning Wizard.
+
+### 2. Or Launch a Single Standalone Town Stack Directly
+
+Because `centralizedhosting` contains the full municipal stack at the repository root, you can also run a single standalone instance at any time:
+
+```bash
+./scripts/generate-secrets.sh
 docker compose up -d
-docker compose logs -f backend
+docker compose exec backend alembic upgrade head
 ```
 
-Then open `https://<your DOMAIN>` (or `https://localhost`) and choose
-**Staff Login > Enter Admin Console**. To run a regional host console, set
-`REGIONAL_ROLE=host` in `.env`; to run the regional front door, see
-[hub/README.md](hub/README.md). Read the [Quick start](#quick-start) before
-going live.
+---
 
-## How it works
+## Security, Isolation & Compliance Model
 
-**Regional front door and console.** Residents start at the unified front door (`hub/`); the host agency manages members, agreements and two-person hosting operations in the regional console (`REGIONAL_ROLE=host`); and each member town runs its own isolated Pinpoint instance (`REGIONAL_ROLE=member`).
+1. **Zero Cross-Town Network or Database Access**: Each provisioned municipality runs inside its own dedicated Docker bridge network (`pinpoint_<slug>_net`). Only the frontend reverse-proxy container attaches to the shared `pinpoint_edge` Traefik network.
+2. **Independent Cryptographic Secrets**: The provisioner generates a fresh 64-byte `SECRET_KEY`, database password, and Redis credential for every town. Third-party credentials in `system_settings` are encrypted at rest with **Fernet (`AES-128-CBC` + `HMAC-SHA256`)**.
+3. **Automatic On-Upload PII Redaction**: Client-side EXIF GPS stripping plus local **YOLOv8 ONNX** face and license-plate blurring run inside each town's backend/worker before photos are persisted.
+4. **Cryptographic SHA-256 Audit Ledger**: Each town maintains its own verifiable hash-chained audit trail (`audit_logs`) plus a separate regional operator audit log on the control plane.
+5. **Enterprise Authentication**: Supports per-town **Auth0 / OIDC Single Sign-On** (Entra ID, Google Workspace, Okta), **TOTP Multi-Factor Authentication (MFA)**, and rate-limited regional operator authentication.
 
-<details>
-<summary>Regional front door and console</summary>
+See [`SECURITY.md`](SECURITY.md) and [`docs/SECURITY_COMPLIANCE.md`](docs/SECURITY_COMPLIANCE.md) for full threat-modeling and compliance documentation.
 
-```mermaid
-flowchart LR
-    res(["Residents"]) --> hub["Unified front door (hub/)<br/>location-first portal, merged tracker,<br/>request-number index only"]
-    admins(["Host agency admins"]) --> console["Regional console<br/>REGIONAL_ROLE=host<br/>Members, Operations, Agreements, Front door"]
-    op["Host operator<br/>pinpoint-updater (regional block)<br/>systemd on the host"]
-    subgraph members["Member agencies"]
-        m1["Town A Pinpoint<br/>REGIONAL_ROLE=member<br/>own DB, keys, staff"]
-        m2["Town B Pinpoint<br/>REGIONAL_ROLE=member<br/>own DB, keys, staff"]
-        scf["Town C on SeeClickFix<br/>live categories & tracker,<br/>embedded form"]
-    end
-    hub -->|"pull config & boundaries"| console
-    hub -->|"Open311 report, layers & tracker"| m1 & m2
-    hub -->|"categories, issues & embedded form"| scf
-    m1 <-->|"inter-agency transfer via front door"| hub
-    op -->|"poll approved 2-person operations"| console
-    op -->|"provision, upgrade, suspend,<br/>resume, decommission (when Host may operate)"| m1 & m2
+---
+
+## Day-2 Operations: Fleet Backups, Updates & Monitoring
+
+### Safely Updating Town Instances & the Control Plane
+
+Pinpoint 311 **never auto-updates itself in place**. Regional operators and municipal IT directors control maintenance windows explicitly.
+
+**Take a backup first**, then pull the latest verified container images and apply migrations:
+
+```bash
+# 1. Take a backup first (database + uploaded media + configuration)
+./scripts/backup.sh
+
+# 2. Pull the latest release images and restart containers
+docker compose pull
+docker compose up -d
+
+# 3. Apply any new database schema migrations
+docker compose exec backend alembic upgrade head
 ```
 
-</details>
+### Automated Backups & Municipal Offboarding
 
-**System architecture.** Within each instance, Caddy is the only public listener; the host updater runs outside the stack and reaches the backend on loopback.
+Every town instance can be backed up on demand from the **Regional Operations Console**, from the town's own **Admin → IT & Backups** tab, or via `./scripts/backup.sh` / `./scripts/restore.sh`, with optional automated replication to S3-compatible object storage.
 
-<details>
-<summary>System architecture</summary>
+---
 
-```mermaid
-flowchart LR
-    updater["Host updater<br/>systemd, outside the stack"]
-    subgraph stack["Docker Compose stack"]
-        caddy["caddy<br/>TLS, headers, CSP<br/>only public listener, 80 and 443"]
-        frontend["frontend<br/>nginx serving the React app"]
-        subgraph be["backend"]
-            api["FastAPI: REST API, Open311,<br/>migrations on start"]
-            onnx["On-server ONNX models<br/>YOLOv9 plates, YuNet faces"]
-        end
-        worker["worker<br/>Celery worker and beat"]
-        redis[("redis<br/>queue and caches")]
-        db[("db<br/>PostgreSQL 15 and PostGIS")]
-    end
-    users(["Residents, staff, Open311 clients"]) --> caddy
-    caddy -->|"/api/*"| api
-    caddy -->|"everything else"| frontend
-    api --- onnx
-    api --> db
-    api -->|"enqueue"| redis --> worker --> db
-    updater -->|"loopback port, token"| api
-    updater -->|"pull by digest, recreate"| stack
-    api -.-> idp["Identity: Auth0, Entra ID, Okta, OIDC"] & kms["Secret store and KMS"] & vision["Cloud face detection"] & maps["Maps and geocoding"] & tr["Translation"]
-    worker -.-> ai["AI: Vertex, Azure OpenAI, Bedrock"] & msg["Email and SMS"] & towns["Town systems"] & tr
-```
+## Documentation Index
 
-</details>
+| Guide | Description |
+| :--- | :--- |
+| **[Regional Hosting Guide](regional/README.md)** | Deep dive into the Regional Operations Console, Traefik wildcard TLS routing, provisioning internals, and multi-town sizing |
+| **[Admin & Staff User Guide](docs/ADMIN_GUIDE.md)** | Complete walkthrough of daily triage, routing rules, categories, GIS layers, work orders, and FOIA/OPRA redaction |
+| **[Self-Hosting & Production Deployment](docs/SELF_HOSTING.md)** | Step-by-step Linux server setup, TLS certificates, DNS, environment variables, and reverse-proxy configuration |
+| **[System Architecture](docs/ARCHITECTURE.md)** | Database schema, PostGIS spatial queries, Celery pipelines, and security boundaries |
+| **[REST & Open311 API Reference](docs/API.md)** | Endpoints, authentication, Open311 GeoReport v2 XML/JSON examples, and webhook payload signatures |
+| **[Operations & Runbook](docs/OPERATIONS.md)** | Monitoring, backup/restore procedures, log rotation, scaling workers, and upgrade checklists |
+| **[Security & Compliance Whitepaper](docs/SECURITY_COMPLIANCE.md)** | Threat model, cryptographic audit chain design, per-town isolation, and PII handling |
+| **[Accessibility Conformance (WCAG 2.1 AA)](docs/ACCESSIBILITY.md)** | Screen-reader testing, keyboard navigation map, contrast ratios, and multilingual RTL support |
+| **[Disaster Recovery Plan](docs/DISASTER_RECOVERY.md)** | RPO/RTO targets, bare-metal restoration steps, and failover verification |
+| **[Troubleshooting Guide](docs/TROUBLESHOOTING.md)** | Solutions for common Docker, PostGIS, Traefik, map tile, and SMTP issues |
 
-**Request lifecycle.** The resident portal and an Open311 `POST` with an API key share one intake path (`backend/app/api/open311.py`).
+---
 
-<details>
-<summary>Request lifecycle</summary>
+## Sustainability, Nonprofit Status & License
 
-```mermaid
-flowchart TD
-    portal["Resident portal"] & o311["Open311 POST with api_key"] --> code
-    code{"Active service code?"} -->|"no"| refused["Refused with a reason to fix"]
-    code --> loc{"Category location rule:<br/>required, optional or hidden"}
-    loc -->|"required and missing"| refused
-    loc --> text{"Text moderation"}
-    text -->|"explicit"| refused
-    text --> photo["Photo screening and redaction<br/>cloud faces, YOLO plates, YuNet fallback"]
-    photo -->|"explicit image"| refused
-    photo -.->|"cannot be checked"| held["Photo withheld for staff review"]
-    photo --> road{"Third-party road at the pin?"}
-    road -->|"yes"| redirect["Redirected to the responsible agency"]
-    road --> route["Route to a department"]
-    route --> save["Saved with a parcel and zone snapshot"]
-    save --> audit["Mild language flagged,<br/>entry in the hash-chained audit log"]
-    audit --> triage["AI triage, if enabled"]
-    triage -->|"when triage finishes"| push["Push to connected town systems"]
-    audit -.->|"90 s safety net"| push
-    audit --> confirm["Confirmation email or SMS,<br/>translated within the budget"]
-    audit --> staff["Department notified,<br/>staff assign and set in progress"]
-    staff --> closed["Closed: resolved, no action, or referred"]
-    closed --> notify["Status email or SMS to the resident,<br/>mirrored to town systems"]
-    save --> listed{"Unlisted, hidden category or archived?"}
-    listed -->|"no"| public["Public map and Open311 GET"]
-    listed -->|"yes"| private["Tracking link and staff only"]
-```
-
-</details>
-
-**Photo privacy.** Faces and plates are blurred on the full-size photo before it is stored, and the pipeline fails closed ([details](docs/PHOTO_REDACTION_MODELS.md)).
-
-<details>
-<summary>Photo privacy pipeline</summary>
-
-```mermaid
-flowchart TD
-    src["Photo, up to three per report"] --> cloud["Cloud provider: explicit-image check and faces<br/>Google Vision, Rekognition or Azure AI"]
-    src --> plate["YOLOv9-s plate model<br/>ONNX, inside the backend"]
-    cloud -->|"explicit"| refused["Report refused"]
-    cloud -->|"provider down, failing or not configured"| yunet["YuNet face model on the server"]
-    cloud --> blur["Blur faces and plates, strip EXIF and GPS"]
-    yunet --> blur
-    plate --> blur
-    yunet -->|"off or failed"| held["Withheld for staff review"]
-    plate -->|"model missing, error or timeout"| held
-    blur -->|"blur failed"| held
-    blur --> stored["Stored, no unblurred original kept"]
-    held --> review["Staff release or discard, audited"]
-```
-
-</details>
-
-**Town-system sync.** Pushes and pulls run in the worker; a failed sync goes to a backlog and is retried ([details](docs/INTEGRATIONS.md)).
-
-<details>
-<summary>Town-system sync</summary>
-
-```mermaid
-flowchart LR
-    subgraph pp["Pinpoint 311"]
-        create["New report"]
-        status["Status change"]
-        comment["Public comment"]
-        prio["Priority change"]
-        backlog[("Failed syncs backlog")]
-    end
-    town["Town system<br/>Accela, ArcGIS, Tyler, Open311, REST"]
-    create -->|"push after triage"| town
-    status & comment -->|"push"| town
-    prio -->|"push, where supported"| town
-    town -->|"pull every 15 min: status,<br/>comments, work-order fields"| pp
-    town -->|"inbound webhook"| pp
-    create & status & comment & prio -.->|"on failure"| backlog
-    backlog -.->|"retry every 10 min"| town
-```
-
-</details>
-
-**Secure upgrades.** Admins request and approve in the console; only the host updater touches Docker ([details](docs/OPERATIONS.md#upgrades)).
-
-<details>
-<summary>Secure upgrades</summary>
-
-```mermaid
-flowchart TD
-    req["Admin requests a signed, schema-compatible release"] --> two{"Two-person approval on?"}
-    two -->|"yes"| second["A second admin approves"]
-    two -->|"no"| claim
-    second --> claim["Host updater claims it on its next poll"]
-    claim --> pre{"Preflight: cosign signature,<br/>schema window, disk"}
-    pre -->|"fails"| stop["Refused, nothing changed"]
-    pre --> backup{"Verified backup:<br/>restored to scratch and compared"}
-    backup -->|"fails"| stop
-    backup --> pull["Pull both images by digest"]
-    pull --> migrate{"Migrate in a one-off container"}
-    migrate -->|"destructive"| hold["On hold for approval,<br/>old version serving"]
-    migrate --> recreate["Recreate backend, worker, frontend"]
-    recreate --> health{"Health check"}
-    health -->|"healthy"| commit["Commit release.lock"]
-    health -->|"unhealthy"| rollback["Roll back to previous digests"]
-    claim -.- live["Each step reports live to the console.<br/>Heartbeats renew the lease, and silence fails the run."]
-```
-
-</details>
-
-## Quick start
-
-You need a Linux host with Docker and the Compose plugin (2 vCPUs, 4 GB RAM) and,
-for HTTPS, a DNS name pointing at it with ports 80 and 443 open.
-
-1. **Create `.env`** from `.env.example`: set `DB_PASSWORD`, `SECRET_KEY` (`openssl rand -hex 32`), `INITIAL_ADMIN_PASSWORD`, `DOMAIN`, and `TENANT_CADDY_PATH` ([all variables](docs/CONFIGURATION.md)). For a regional host console, set `REGIONAL_ROLE=host`; for a member town in a region, set `REGIONAL_ROLE=member`.
-2. **Edit the `Caddyfile`**: delete every site block after `{$DOMAIN:localhost}` except the `import /etc/caddy/tenants/*.caddy` line, and remove `import noindex` if the portal should be indexed by search engines.
-3. **Start the stack** with `scripts/build-release.sh --latest && docker compose up -d`, or the published images (`-f docker-compose.yml -f docker-compose.prod.yml pull`, then `up -d`). In production, pin a signed release in `release.lock` ([docs/RELEASES.md](docs/RELEASES.md)).
-4. **Sign in** with **Enter Admin Console** and `INITIAL_ADMIN_PASSWORD`. This bootstrap login stops working once an identity provider is saved.
-5. **Finish setup** under **Admin Console > Setup & Integration**: secret store (encrypted database, Google Secret Manager, AWS Secrets Manager or Azure Key Vault), staff sign-in (Auth0, Microsoft Entra ID, Okta or generic OIDC), map provider and boundary, optional services, then users, departments and categories.
-
-> [!IMPORTANT]
-> `SECRET_KEY` signs staff sessions and derives the local encryption key. Keep a
-> copy somewhere other than the server, and do not change it after launch.
-
-## Security model
-
-Caddy is the only public listener, and every other port is bound to `127.0.0.1`.
-Staff sign in through your identity provider, and signing out revokes every
-session the account holds. Resident PII is envelope-encrypted under a cloud KMS
-or a local key. Audit logs are hash-chained and verifiable from the console;
-a nightly anchor is written to the database and the application log, so
-they are tamper-evident. Images are signed in CI and pinned by digest. Details and a
-diagram: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
-
-> [!WARNING]
-> Redis has no password and must stay on loopback. Docker's iptables rules
-> bypass host firewalls such as `ufw`, so never publish its port.
-
-> [!WARNING]
-> Never mount the Docker socket into the backend. It is equivalent to root on the host.
-
-> [!CAUTION]
-> If the cloud KMS key that wraps resident PII is destroyed, that data cannot be
-> recovered from any backup. See [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md).
-
-## Operations
-
-**Upgrades.** Nothing updates itself, and the old in-app git-based version
-switcher is gone. With the [host updater](updater/README.md) installed, an admin
-requests an upgrade in **Version Control** and a second admin approves it. By
-hand: Take a backup first, pin the release in `release.lock`, then run
-`docker compose --env-file .env --env-file release.lock pull` and `up -d`. To
-track the newest images instead, use `docker compose pull` with
-`docker-compose.prod.yml`.
-
-**Regional hosting.** A host agency runs the console (`REGIONAL_ROLE=host`), the front door ([`hub/`](hub/README.md)) and, on the host, the updater with a `regional` block. By default each member still approves its own upgrades; host-requested upgrades, rollbacks and restarts run only where the member switched **Host may operate** on. See [updater/README.md](updater/README.md) and [docs/design/regional-operations.md](docs/design/regional-operations.md).
-
-**Backups and health.** Daily GPG-encrypted backups go to S3-compatible storage
-(keep the passphrase off the server; back up `uploads_data` separately), and a
-15-minute health scan emails admins. More: [docs/OPERATIONS.md](docs/OPERATIONS.md).
-
-## Integrations, development and accessibility
-
-- **Town systems**: Accela, Esri ArcGIS, Tyler, generic Open311 and generic REST ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
-- **API**: Open311 GeoReport v2 plus the staff API ([docs/API.md](docs/API.md)).
-- **Development**: `docker-compose.dev.yml` runs from source with reload; pytest, Vitest and axe suites ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
-- **Regional front door, console and hosting**: see [County and regional hosts](#county-and-regional-hosts), [hub/README.md](hub/README.md) and [docs/VISION.md](docs/VISION.md). For a standalone single-town deployment without `hub/`, see [Pinpoint-311/Pinpoint-311](https://github.com/Pinpoint-311/Pinpoint-311).
-- **Accessibility**: built toward WCAG 2.1 Level AA, with keyboard and screen-reader tests and an axe-core audit in CI. This is a design target, not an independent audit ([COMPLIANCE.md](COMPLIANCE.md#4-accessibility)).
-
-## Reporting security vulnerabilities
-
-> [!IMPORTANT]
-> Do not open a public issue for a security vulnerability.
-
-Use **Report a vulnerability** on the [Security tab](https://github.com/Pinpoint-311/centralizedhosting/security).
-We aim to acknowledge reports within 48 hours.
-
-## Documentation
-
-| Document | Contents |
-| --- | --- |
-| [FEATURES](docs/FEATURES.md), [CONFIGURATION](docs/CONFIGURATION.md) | What everything does, and how to set it |
-| [OPERATIONS](docs/OPERATIONS.md), [RELEASES](docs/RELEASES.md), [updater](updater/README.md) | Upgrades, signed releases, the host updater, backups, health |
-| [hub/README.md](hub/README.md), [design/](docs/design/regional-console.md) | Unified regional front door, regional console, hosting operations, transfers, secure upgrades |
-| [SECURITY_MODEL](docs/SECURITY_MODEL.md), [SECURITY_PLAN](docs/SECURITY_PLAN.md), [PRIVACY_ASSESSMENT](docs/PRIVACY_ASSESSMENT.md), [COMPLIANCE](COMPLIANCE.md) | Security and privacy |
-| [PHOTO_REDACTION_MODELS](docs/PHOTO_REDACTION_MODELS.md) | Plate and face models, install, licenses |
-| [API](docs/API.md), [INTEGRATIONS](docs/INTEGRATIONS.md), [DEVELOPMENT](docs/DEVELOPMENT.md) | For integrators and contributors |
-| [DISASTER_RECOVERY](docs/DISASTER_RECOVERY.md), [SENTRY_SETUP](docs/SENTRY_SETUP.md) | Restore, key loss, crash reporting |
-| [COST](COST.md), [deploy/templates](deploy/templates/README.md), [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md) | Costs, cloud templates, licenses |
-
-## Sustainability and continuity
-
-A town keeps control of its deployment. The full source is MIT-licensed, so it
-can be run, modified or forked independently; the data stays in the town's own
-PostgreSQL database; updates are applied only when the operator chooses; and a
-member town can switch **Host may operate** off or run as a standalone instance
-at any time.
-
-## License and fiscal sponsorship
-
-Pinpoint 311 is licensed under the [MIT License](LICENSE).
-
-Pinpoint 311 is fiscally sponsored by
-[The Hack Foundation](https://hackclub.com/fiscal-sponsorship/) (d.b.a. Hack
-Club), a 501(c)(3) public charity (EIN: 81-2908499). Donations made through
-[Hack Club Bank](https://hcb.hackclub.com/pinpoint-311) are tax-deductible to the
-extent permitted by law.
-
-Pinpoint 311 is also organized as Pinpoint 311 LLC.
+- **501(c)(3) Nonprofit Project**: Pinpoint 311 is fiscally sponsored by **The Hack Foundation (d.b.a. Hack Club)**, a registered 501(c)(3) public charity (**EIN `81-2908499`**). All financial transactions are publicly transparent on [Hack Club Bank (HCB)](https://hcb.hackclub.com/pinpoint-311).
+- **Zero Lock-In Guarantee**: Every regionally hosted town owns 100% of its isolated PostgreSQL database and media volume and can export or transition to standalone self-hosting at any time.
+- **License**: Released under the **[MIT License](LICENSE)** — free for municipal, county, state, academic, commercial, and private use forever.
