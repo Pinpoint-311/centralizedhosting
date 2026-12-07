@@ -8,7 +8,7 @@
 # in which case /api/deploy-templates falls back to the published copy.
 FROM scratch AS deploy-templates
 
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 LABEL org.opencontainers.image.title="Pinpoint 311 Backend" \
       org.opencontainers.image.description="API, task workers and Open311 endpoints for the Pinpoint 311 municipal service-request platform" \
